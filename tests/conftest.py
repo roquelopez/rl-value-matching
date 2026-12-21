@@ -28,8 +28,13 @@ def make_table(rows):
         conf=conf,
         has_cand=has_cand,
         correct=correct & has_cand,
+        # every primitive proposes a different string, except that all the
+        # correct ones agree (there is one gold)
+        cand_id=np.where(has_cand, np.where(correct & has_cand, 0, np.arange(1, P + 1)), -1).astype(np.int32),
         column=np.zeros(n, dtype=np.int32),
         group=np.arange(n, dtype=np.int32) % 5,
+        benchmark=np.zeros(n, dtype=np.int32),
+        benchmark_names=("toy",),
     )
 
 

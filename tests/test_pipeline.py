@@ -16,8 +16,8 @@ from selector.primitives import (
     llm_cache_key,
 )
 
-needs_gdc = pytest.mark.skipif(
-    not (OUTCOME_DIR / "gdc.npz").exists(),
+needs_data = pytest.mark.skipif(
+    not (OUTCOME_DIR / "kbwt.npz").exists(),
     reason="run `python -m selector.precompute` first",
 )
 
@@ -74,9 +74,10 @@ def test_baseline_policies(toy_table):
     assert oracle["avg_cost"] == pytest.approx((0.0 + 0.02 + 0.80 + 0.0) / 4)
 
 
-@needs_gdc
-def test_split_never_shares_a_study():
-    table = load_table("gdc")
+@needs_data
+def test_split_never_shares_a_table():
+    table = load_table("general")
+    assert table.benchmark_names == ("wt", "ss", "autofj", "kbwt")
     assert len(set(group_folds(table).values())) == 5
     seen_as_test = []
     for fold in range(5):
@@ -86,32 +87,49 @@ def test_split_never_shares_a_study():
         assert not groups["train"] & groups["val"]
         assert not groups["val"] & groups["test"]
         assert sum(len(idx) for idx in split.values()) == table.n_items
+        # every benchmark is present in every split
+        for idx in split.values():
+            assert set(table.benchmark[idx]) == {0, 1, 2, 3}
         seen_as_test.extend(split["test"])
     # every item is a test item in exactly one fold
     assert sorted(seen_as_test) == list(range(table.n_items))
 
 
-@needs_gdc
+@needs_data
+def test_pooled_table_keeps_benchmarks_apart():
+    pooled, wt, ss = load_table("wt+ss"), load_table("wt"), load_table("ss")
+    assert pooled.n_items == wt.n_items + ss.n_items
+    assert np.array_equal(pooled.correct[: wt.n_items], wt.correct)
+    # tables of different benchmarks never share a group or column id
+    assert not set(pooled.group[pooled.benchmark == 0]) & set(pooled.group[pooled.benchmark == 1])
+    assert len(np.unique(pooled.column)) == len(np.unique(wt.column)) + len(np.unique(ss.column))
+
+
+@needs_data
 def test_outcome_table_is_consistent():
-    table = load_table("gdc")
+    table = load_table("general")
     assert table.features.shape == (table.n_items, FEATURE_DIM)
     assert not (table.correct & ~table.has_cand).any()  # correct implies a candidate
     assert ((table.conf >= -1) & (table.conf <= 1)).all()
     # identity answers exactly the values that are in the vocabulary
     assert np.array_equal(table.has_cand[:, 0], table.features[:, 0] == 1.0)
+    # primitives that are both right propose the same string
+    both = table.correct[:, 3] & table.correct[:, 4]
+    assert (table.cand_id[both, 3] == table.cand_id[both, 4]).mean() > 0.95
 
 
-@needs_gdc
+@needs_data
 def test_short_training_run_beats_cheap_primitives(tmp_path):
     from selector.train import Config, train
 
-    config = Config(total_steps=120_000, transfer=(), seed=0, fold=0)
+    config = Config(seed=0, fold=0)  # the baseline agent, full budget (a few seconds)
     metrics = train(config, out_dir=tmp_path, verbose=False)
-    table = load_table("gdc")
+    table = load_table("general")
     test = split_indices(table, 0)["test"]
     best_cheap = max(table.correct[test, p].mean() for p in (1, 2, 3))
     assert metrics["test"]["accuracy"] > best_cheap + 0.05
     assert metrics["test"]["avg_cost"] < 0.8  # cheaper than always calling the LLM
+    assert set(metrics["test_by_benchmark"]) == {"wt", "ss", "autofj", "kbwt"}
     for name in ("config.json", "curve.csv", "metrics.json", "episodes.csv", "model.pt"):
         assert (tmp_path / name).exists()
 

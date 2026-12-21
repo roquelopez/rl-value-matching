@@ -7,9 +7,9 @@
 # Each array task trains one slice of the runs; finished runs are skipped, so
 # resubmitting after a failure only redoes what is missing.
 #
-# Note: on a laptop the full sweep (about 1,400 runs of a few seconds each)
-# finishes in roughly half an hour with `python -m selector.sweep --workers 8`,
-# so the cluster is optional.
+# Note: on a laptop the full sweep (1,550 runs of a few seconds each) finishes
+# in roughly half an hour with `python -m selector.sweep --workers 8`, so the
+# cluster is optional.
 
 #SBATCH --job-name=rl_selector
 #SBATCH --array=0-15

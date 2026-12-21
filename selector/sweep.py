@@ -7,8 +7,8 @@
 
 Every variant is trained on each (fold, seed) pair. A run that already has a
 `metrics.json` is skipped, so an interrupted sweep can simply be started again.
-Results land in `results/<experiment>/<variant>__fold<f>_seed<s>/`; run
-`python -m selector.aggregate` afterwards.
+Results land in `results/<dataset>/<experiment>/<variant>__fold<f>_seed<s>/`;
+run `python -m selector.aggregate` afterwards.
 """
 
 import argparse
@@ -44,6 +44,13 @@ EXPERIMENTS = {
     ],
     "learning_rate": [{"lr": lr} for lr in (1e-4, 3e-4, 1e-3, 3e-3)],
     "sampling": [{"balanced_sampling": True}, {"balanced_sampling": False}],
+    # Extension: a user who rejects wrong answers (selector/env.py).
+    # How many rejections the user is willing to give ...
+    "feedback_rounds": [{"feedback_rounds": r} for r in (0, 1, 2, 3)],
+    # ... and what one rejection costs the agent (one round allowed).
+    "feedback_cost": [
+        {"feedback_rounds": 1, "feedback_cost": c} for c in (0.0, 0.1, 0.2, 0.5, 1.0, 2.0)
+    ],
 }
 
 
@@ -58,7 +65,7 @@ def variant_label(overrides):
     return ",".join(parts)
 
 
-def build_jobs(experiments, folds, seeds, total_steps=None):
+def build_jobs(experiments, folds, seeds, total_steps=None, dataset=None):
     jobs = []
     for experiment in experiments:
         for overrides in EXPERIMENTS[experiment]:
@@ -66,6 +73,8 @@ def build_jobs(experiments, folds, seeds, total_steps=None):
             for fold in folds:
                 for seed in seeds:
                     extra = {} if total_steps is None else {"total_steps": total_steps}
+                    if dataset is not None:
+                        extra["dataset"] = dataset
                     jobs.append(
                         Config(
                             **overrides,
@@ -92,6 +101,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--exp", nargs="+", default=list(EXPERIMENTS),
                         choices=list(EXPERIMENTS), help="experiments to run (default: all)")
+    parser.add_argument("--dataset", default=None,
+                        help="benchmark or pool to train on (default: general)")
     parser.add_argument("--folds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
     parser.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
     parser.add_argument("--workers", type=int, default=1)
@@ -102,7 +113,7 @@ def main():
     parser.add_argument("--list", action="store_true", help="print the runs and exit")
     args = parser.parse_args()
 
-    jobs = build_jobs(args.exp, args.folds, args.seeds, args.total_steps)
+    jobs = build_jobs(args.exp, args.folds, args.seeds, args.total_steps, args.dataset)
     jobs = jobs[args.shard :: args.num_shards]
     if args.list:
         for config in jobs:

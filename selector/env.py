@@ -21,6 +21,15 @@ Action mask (returned next to the observation):
 The gold value is used only for the reward of the accept action, so the
 policy can be run unchanged where no gold exists.
 
+User feedback (optional, `RewardConfig.feedback_rounds > 0`): a user checks the
+accepted answer. A wrong answer is *rejected* instead of ending the episode:
+the agent pays `feedback_cost`, the rejected candidate is taken off the table
+(any primitive that proposes the same string again is flagged as rejected) and
+the agent goes on, now knowing what the answer is not. After `feedback_rounds`
+rejections a wrong accept ends the episode as usual. The observation then has
+one extra block: which tried primitives proposed a rejected candidate. The user
+is simulated with the gold value, so a rejection is always right.
+
 The environment replays precomputed primitive outcomes (`OutcomeTable`), which
 is what makes hundreds of training runs affordable.
 """
@@ -50,9 +59,14 @@ class RewardConfig:
     step_penalty: float = 0.2
     wrong_penalty: float = -2.0
     regret: bool = True
+    # User feedback: number of wrong answers the user will reject per value
+    # (0 = no feedback) and what each rejection costs the agent.
+    feedback_rounds: int = 0
+    feedback_cost: float = 0.2
 
 
-def make_reward(form, cost_weight=1.0, step_penalty=0.2, wrong_penalty=-2.0):
+def make_reward(form, cost_weight=1.0, step_penalty=0.2, wrong_penalty=-2.0,
+                feedback_rounds=0, feedback_cost=0.2):
     """The reward formulations compared in the report.
 
     accuracy     : cost is ignored, only the correctness of the answer counts.
@@ -60,12 +74,13 @@ def make_reward(form, cost_weight=1.0, step_penalty=0.2, wrong_penalty=-2.0):
     cost_regret  : only the cost beyond the cheapest solver is charged, plus a
                    penalty per extra probe.
     """
+    feedback = {"feedback_rounds": feedback_rounds, "feedback_cost": feedback_cost}
     if form == "accuracy":
-        return RewardConfig(0.0, 0.0, wrong_penalty, regret=False)
+        return RewardConfig(0.0, 0.0, wrong_penalty, regret=False, **feedback)
     if form == "linear_cost":
-        return RewardConfig(cost_weight, 0.0, wrong_penalty, regret=False)
+        return RewardConfig(cost_weight, 0.0, wrong_penalty, regret=False, **feedback)
     if form == "cost_regret":
-        return RewardConfig(cost_weight, step_penalty, wrong_penalty, regret=True)
+        return RewardConfig(cost_weight, step_penalty, wrong_penalty, regret=True, **feedback)
     raise ValueError(f"unknown reward form: {form}")
 
 
@@ -97,7 +112,8 @@ class MatchingEnv:
         self.n_prim = table.n_primitives
         self.accept_action = self.n_prim
         self.n_actions = self.n_prim + 1
-        self.obs_dim = table.feature_dim + 3 * self.n_prim + 1
+        self.feedback = reward.feedback_rounds > 0
+        self.obs_dim = table.feature_dim + (4 if self.feedback else 3) * self.n_prim + 1
         self.training = num_envs is not None
         self.n = num_envs if self.training else len(self.items)
         self.rng = np.random.default_rng(seed)
@@ -113,6 +129,10 @@ class MatchingEnv:
         self.held_conf = np.zeros(n, dtype=np.float32)
         self.held_correct = np.zeros(n, dtype=bool)
         self.n_probes = np.zeros(n, dtype=np.int64)
+        # Feedback state: rejections so far, and the primitives whose candidate
+        # is a string the user already rejected (hidden until they are tried).
+        self.n_rejections = np.zeros(n, dtype=np.int64)
+        self.rejected = np.zeros((n, p), dtype=bool)
         self.cost_spent = np.zeros(n, dtype=np.float32)
         self.episode_return = np.zeros(n, dtype=np.float32)
         self.active = np.ones(n, dtype=bool)
@@ -135,6 +155,8 @@ class MatchingEnv:
         self.held_conf[idx] = 0.0
         self.held_correct[idx] = False
         self.n_probes[idx] = 0
+        self.n_rejections[idx] = 0
+        self.rejected[idx] = False
         self.cost_spent[idx] = 0.0
         self.episode_return[idx] = 0.0
 
@@ -148,10 +170,10 @@ class MatchingEnv:
         held_one_hot = np.zeros((self.n, self.n_prim), dtype=np.float32)
         has_held = self.held_by >= 0
         held_one_hot[np.flatnonzero(has_held), self.held_by[has_held]] = 1.0
-        obs = np.concatenate(
-            [features, self.order, self.signal, held_one_hot, self.held_conf[:, None]],
-            axis=1,
-        ).astype(np.float32)
+        blocks = [features, self.order, self.signal, held_one_hot, self.held_conf[:, None]]
+        if self.feedback:
+            blocks.append((self.rejected & self.used).astype(np.float32))
+        obs = np.concatenate(blocks, axis=1).astype(np.float32)
 
         mask = np.zeros((self.n, self.n_actions), dtype=bool)
         mask[:, : self.n_prim] = ~self.used
@@ -171,6 +193,7 @@ class MatchingEnv:
 
         Returns (reward [n], done [n], finished) where `finished` describes
         the episodes that ended at this step (arrays aligned with each other).
+        An accept that the user rejects does not end the episode.
         Call `observe()` for the next observation.
         """
         actions = np.asarray(actions)
@@ -184,7 +207,8 @@ class MatchingEnv:
             prim = actions[probe]
             item = self.item[probe]
             conf = self.table.conf[item, prim]
-            has_cand = self.table.has_cand[item, prim]
+            # A candidate the user already rejected is not put on the table again.
+            has_cand = self.table.has_cand[item, prim] & ~self.rejected[probe, prim]
 
             self.order[probe, prim] = 1.0 / (self.n_probes[probe] + 1)
             self.n_probes[probe] += 1
@@ -202,6 +226,22 @@ class MatchingEnv:
             reward[probe] = -cfg.cost_weight * self.costs[prim]
 
         done = np.flatnonzero(accept)
+        if self.feedback and len(done):
+            # The user rejects a wrong answer while rejections remain: the
+            # episode goes on without that candidate.
+            wrong = (self.held_by[done] >= 0) & ~self.held_correct[done]
+            rejected = done[wrong & (self.n_rejections[done] < cfg.feedback_rounds)]
+            if len(rejected):
+                candidates = self.table.cand_id[self.item[rejected]]
+                held_candidate = candidates[np.arange(len(rejected)), self.held_by[rejected]]
+                self.rejected[rejected] |= candidates == held_candidate[:, None]
+                self.n_rejections[rejected] += 1
+                self.held_by[rejected] = -1
+                self.held_conf[rejected] = 0.0
+                self.held_correct[rejected] = False
+                reward[rejected] = -cfg.feedback_cost
+                accept[rejected] = False
+                done = np.flatnonzero(accept)
         if len(done):
             is_correct = (self.held_by[done] >= 0) & self.held_correct[done]
             success = 1.0 - cfg.step_penalty * np.maximum(self.n_probes[done] - 1, 0)
@@ -216,6 +256,7 @@ class MatchingEnv:
             "correct": (self.held_by[done] >= 0) & self.held_correct[done],
             "held_by": self.held_by[done].copy(),
             "n_probes": self.n_probes[done].copy(),
+            "n_rejections": self.n_rejections[done].copy(),
             "cost": self.cost_spent[done].copy(),
             "used": self.used[done].copy(),
             "return": self.episode_return[done].copy(),

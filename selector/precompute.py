@@ -5,7 +5,7 @@ really ran a matcher (or an LLM) would make that impossible. The outcome of a
 primitive on a value never changes, though, so it is computed once here and
 the environment (`selector/env.py`) only replays it.
 
-    python -m selector.precompute --datasets gdc wt ss
+    python -m selector.precompute --datasets wt ss autofj kbwt
 
 Writes, per dataset, to `data/outcomes/`:
 
@@ -14,8 +14,10 @@ Writes, per dataset, to `data/outcomes/`:
         conf      [n, P]  confidence each primitive reported (-1 = abstain)
         has_cand  [n, P]  whether the primitive returned a candidate
         correct   [n, P]  whether that candidate is a gold match (reward only)
+        cand_id   [n, P]  id of the candidate within the item (-1 = none); two
+                          primitives that return the same string share an id
         column    [n]     column-pair index
-        group     [n]     table / study index, the unit of the data split
+        group     [n]     table index, the unit of the data split
     <name>_items.json  the same items as readable records (strings, predictions)
 """
 
@@ -111,6 +113,12 @@ def precompute(name, workers):
         [[p is not None and p in set(r["golds"]) for p in r["predictions"]] for r in records],
         dtype=bool,
     )
+    cand_id = np.full((n, n_prim), -1, dtype=np.int32)
+    for i, r in enumerate(records):
+        ids = {}
+        for p, prediction in enumerate(r["predictions"]):
+            if prediction is not None:
+                cand_id[i, p] = ids.setdefault(str(prediction), len(ids))
     assert conf.shape == (n, n_prim)
 
     OUTCOME_DIR.mkdir(parents=True, exist_ok=True)
@@ -120,6 +128,7 @@ def precompute(name, workers):
         conf=conf,
         has_cand=has_cand,
         correct=correct,
+        cand_id=cand_id,
         column=np.array([r["column"] for r in records], dtype=np.int32),
         group=np.array([tables.index(r["table"]) for r in records], dtype=np.int32),
     )
@@ -145,7 +154,7 @@ def precompute(name, workers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--datasets", nargs="+", default=["gdc", "wt", "ss"])
+    parser.add_argument("--datasets", nargs="+", default=["wt", "ss", "autofj", "kbwt"])
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
     for name in args.datasets:

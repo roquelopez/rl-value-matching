@@ -1,9 +1,13 @@
 """Outcome tables (see `selector/precompute.py`) and the data split.
 
-The split is by *group* (a GDC study, or a table in the other benchmarks):
-the groups are dealt into `n_folds` folds, one fold is the test set, the next
-one the validation set and the rest the training set. The agent is therefore
-always evaluated on studies it never saw a value of.
+The split is by *group* (a table of a benchmark): the groups are dealt
+into `n_folds` folds, one fold is the test set, the next one the validation
+set and the rest the training set. The agent is therefore always evaluated on
+tables it never saw a value of.
+
+Several benchmarks can be pooled into one table (`load_table("general")` or
+`load_table("wt+ss")`); the folds are then built inside every benchmark, so
+each fold holds a share of each of them.
 """
 
 import json
@@ -14,6 +18,10 @@ import numpy as np
 
 OUTCOME_DIR = Path(__file__).resolve().parents[1] / "data" / "outcomes"
 
+# Named pools of benchmarks. "general" is the dataset of the report: four
+# public value-matching benchmarks from different domains.
+POOLS = {"general": ["wt", "ss", "autofj", "kbwt"]}
+
 
 @dataclass
 class OutcomeTable:
@@ -22,8 +30,11 @@ class OutcomeTable:
     conf: np.ndarray  # [n, P] float32, -1 = abstain
     has_cand: np.ndarray  # [n, P] bool
     correct: np.ndarray  # [n, P] bool
+    cand_id: np.ndarray  # [n, P] int, equal ids = same candidate string, -1 = none
     column: np.ndarray  # [n] int
     group: np.ndarray  # [n] int
+    benchmark: np.ndarray = None  # [n] int, index into `benchmark_names`
+    benchmark_names: tuple = ()
 
     @property
     def n_items(self):
@@ -53,8 +64,25 @@ class OutcomeTable:
 
 
 def load_table(name, outcome_dir=OUTCOME_DIR):
-    arrays = np.load(Path(outcome_dir) / f"{name}.npz")
-    return OutcomeTable(name=name, **{key: arrays[key] for key in arrays.files})
+    """One benchmark, a pool from `POOLS`, or several joined with "+"."""
+    names = POOLS.get(name, name.split("+"))
+    parts = [np.load(Path(outcome_dir) / f"{part}.npz") for part in names]
+    arrays, column_offset, group_offset = {}, 0, 0
+    keys = parts[0].files
+    columns, groups = [], []
+    for part in parts:  # column and group ids must stay unique across benchmarks
+        columns.append(part["column"] + column_offset)
+        groups.append(part["group"] + group_offset)
+        column_offset += int(part["column"].max()) + 1
+        group_offset += int(part["group"].max()) + 1
+    for key in keys:
+        arrays[key] = np.concatenate([part[key] for part in parts])
+    arrays["column"], arrays["group"] = np.concatenate(columns), np.concatenate(groups)
+    benchmark = np.concatenate(
+        [np.full(len(part["column"]), i, dtype=np.int32) for i, part in enumerate(parts)]
+    )
+    return OutcomeTable(name=name, benchmark=benchmark, benchmark_names=tuple(names),
+                        **arrays)
 
 
 def load_items(name, outcome_dir=OUTCOME_DIR):
@@ -66,17 +94,17 @@ def load_items(name, outcome_dir=OUTCOME_DIR):
 def group_folds(table, n_folds=5):
     """Fold of every group, balanced by number of items and deterministic.
 
-    Groups are taken from the largest to the smallest and each goes to the
-    fold that currently holds the fewest items.
+    Inside every benchmark, groups are taken from the largest to the smallest
+    and each goes to the fold that currently holds the fewest items.
     """
-    groups, counts = np.unique(table.group, return_counts=True)
-    order = sorted(zip(-counts, groups))
-    fold_sizes = [0] * n_folds
     fold_of_group = {}
-    for negative_count, group in order:
-        fold = int(np.argmin(fold_sizes))
-        fold_of_group[int(group)] = fold
-        fold_sizes[fold] -= negative_count
+    for b in np.unique(table.benchmark):
+        groups, counts = np.unique(table.group[table.benchmark == b], return_counts=True)
+        fold_sizes = [0] * n_folds
+        for negative_count, group in sorted(zip(-counts, groups)):
+            fold = int(np.argmin(fold_sizes))
+            fold_of_group[int(group)] = fold
+            fold_sizes[fold] -= negative_count
     return fold_of_group
 
 

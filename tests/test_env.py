@@ -141,3 +141,70 @@ def test_evaluate_scores_a_fixed_policy(toy_table):
     assert metrics["llm_rate"] == pytest.approx(1.0)
     assert metrics["avg_cost"] == pytest.approx(0.80)
     assert episodes["chain"][0] == "identity>llm"
+
+
+# ------------------------------------------------------------ user feedback
+def test_feedback_rejects_a_wrong_answer_and_the_episode_goes_on(toy_table):
+    reward = make_reward("cost_regret", feedback_rounds=1, feedback_cost=0.3)
+    env = MatchingEnv(toy_table, [2], reward)  # item 2: only the LLM is right
+    assert env.obs_dim == MatchingEnv(toy_table, [2], make_reward("cost_regret")).obs_dim + 5
+    env.step(np.array([LEX]))
+    step_reward, done, finished = env.step(np.array([ACCEPT]))
+    assert step_reward[0] == pytest.approx(-0.3) and not done[0] and len(finished["env"]) == 0
+    obs, mask = env.observe()
+    assert env.held_by[0] == -1 and not mask[0, ACCEPT]  # nothing on the table
+    assert not mask[0, LEX] and mask[0, LLM]
+    assert obs[0, -5:].tolist() == [0, 1, 0, 0, 0]  # lexical's candidate was rejected
+    env.step(np.array([LLM]))
+    step_reward, done, finished = env.step(np.array([ACCEPT]))
+    assert done[0] and finished["correct"][0] and finished["n_rejections"][0] == 1
+    # two probes: the usual success reward with one step penalty
+    assert step_reward[0] == pytest.approx(1.0 - 0.2 + 0.80)
+
+
+def test_feedback_is_limited_to_the_allowed_rounds(toy_table):
+    reward = make_reward("cost_regret", feedback_rounds=1, feedback_cost=0.3)
+    env = MatchingEnv(toy_table, [3], reward)  # item 3: nothing is right
+    env.step(np.array([LEX]))
+    env.step(np.array([ACCEPT]))  # rejected
+    env.step(np.array([SEM]))
+    step_reward, done, finished = env.step(np.array([ACCEPT]))  # no rejection left
+    assert done[0] and not finished["correct"][0]
+    assert step_reward[0] == pytest.approx(-2.0)
+
+
+def test_rejected_candidate_is_not_offered_again():
+    from tests.conftest import make_table
+
+    table = make_table([(0, [0.0, 0.8, 0.7, 0.6, 0.9], [0, 0, 0, 0, 1])])
+    table.cand_id[0] = [-1, 5, 5, 6, 0]  # lexical and structural propose the same string
+    env = MatchingEnv(table, [0], make_reward("cost_regret", feedback_rounds=2))
+    env.step(np.array([LEX]))
+    env.step(np.array([ACCEPT]))  # the user rejects that string
+    env.step(np.array([STRUCT]))  # ... which structural proposes again
+    obs, mask = env.observe()
+    assert env.held_by[0] == -1 and not mask[0, ACCEPT]
+    assert obs[0, -5:].tolist() == [0, 1, 1, 0, 0]
+    env.step(np.array([SEM]))  # a different string: back on the table
+    _, mask = env.observe()
+    assert env.held_by[0] == SEM and mask[0, ACCEPT]
+
+
+def test_no_feedback_leaves_the_environment_unchanged(toy_table):
+    reward = make_reward("cost_regret")
+    assert reward.feedback_rounds == 0
+    rewards, finished = play(toy_table, 2, [LEX, ACCEPT], reward)
+    assert sum(rewards) == pytest.approx(-0.02 - 2.0) and finished["n_rejections"][0] == 0
+
+
+def test_evaluate_reports_feedback(toy_table):
+    from selector.baselines import cascade_policy
+
+    reward = make_reward("cost_regret", feedback_rounds=3)
+    eager = cascade_policy([0, 0, 0, 0, 0])  # accepts the first candidate it sees
+    metrics, episodes = evaluate(toy_table, ITEMS, eager, reward, return_episodes=True)
+    # items 0 and 1 are right at once; item 2 needs 3 rejections; item 3 never
+    assert metrics["first_accuracy"] == pytest.approx(0.5)
+    assert metrics["accuracy"] == pytest.approx(0.75)
+    assert episodes["chain"][2] == "lexical>REJECTED>structural>REJECTED>semantic>REJECTED>llm"
+    assert metrics["avg_feedback"] == pytest.approx((0 + 0 + 3 + 3) / 4)

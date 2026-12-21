@@ -1,9 +1,9 @@
 """Non-learned methods the agent is compared against.
 
-    python -m selector.baselines --dataset gdc
+    python -m selector.baselines [--dataset general] [--feedback-rounds 1]
 
 All of them run through the same environment and scorer as the agent
-(`selector/evaluate.py`), on the same test studies of every fold.
+(`selector/evaluate.py`), on the same test tables of every fold.
 
     single:<p>        always run primitive p and accept its answer
     random            uniformly random legal actions
@@ -12,12 +12,13 @@ All of them run through the same environment and scorer as the agent
                       LLM. Swept over t, this traces the cost/accuracy curve a
                       hand-written rule can reach.
     cascade_tuned     the same rule with one threshold per primitive, chosen by
-                      grid search on the training studies (the strongest
+                      grid search on the training tables (the strongest
                       non-learned competitor: it sees the same labels as PPO)
     oracle            the cheapest primitive that is actually right, picked with
                       the gold value. Not deployable; an upper bound.
 
-Writes `results/baselines/<dataset>.csv` (one row per method and fold).
+Writes `results/<dataset>/baselines.csv` (one row per method, fold and
+benchmark; benchmark "all" is the whole test split).
 """
 
 import argparse
@@ -104,13 +105,21 @@ def oracle_metrics(table, items, costs=PRIMITIVE_COSTS):
         "llm_rate": float((label[items] == table.n_primitives - 1).mean()),
         "avg_probes": float(solved.mean()),
         "reward": float("nan"),
+        "avg_feedback": 0.0,
     }
 
 
-def run_baselines(dataset="gdc", folds=(0, 1, 2, 3, 4), n_folds=5):
-    """All baselines on the test split of every fold; returns a list of rows."""
+def run_baselines(dataset="general", folds=(0, 1, 2, 3, 4), n_folds=5, feedback_rounds=0,
+                  feedback_cost=0.2):
+    """All baselines on the test split of every fold; returns a list of rows.
+
+    With `feedback_rounds > 0` the user rejects wrong answers (selector/env.py);
+    every rule then simply carries on with the next primitive it would try.
+    """
     table = load_table(dataset)
-    reward = make_reward("cost_regret")  # the reference reward, for tuning only
+    # The reference reward: used to tune the cascade, and as the feedback setting.
+    reward = make_reward("cost_regret", feedback_rounds=feedback_rounds,
+                         feedback_cost=feedback_cost)
     rows = []
     for fold in folds:
         split = split_indices(table, fold, n_folds)
@@ -127,23 +136,33 @@ def run_baselines(dataset="gdc", folds=(0, 1, 2, 3, 4), n_folds=5):
         tuned = tune_cascade(table, np.concatenate([split["train"], split["val"]]), reward)
         methods["cascade_tuned"] = cascade_policy(tuned)
 
-        for method, policy in methods.items():
-            metrics = evaluate(table, test, policy, reward)
-            rows.append({"dataset": dataset, "fold": fold, "method": method, **metrics})
-        rows.append({"dataset": dataset, "fold": fold, "method": "oracle",
-                     **oracle_metrics(table, test)})
-        rows[-2]["thresholds"] = " ".join(f"{t:g}" for t in tuned)
+        # Scored on the whole test split and on each benchmark inside it.
+        subsets = {"all": test}
+        if len(table.benchmark_names) > 1:
+            for b, name in enumerate(table.benchmark_names):
+                subsets[name] = test[table.benchmark[test] == b]
+        for benchmark, items in subsets.items():
+            key = {"dataset": dataset, "fold": fold, "benchmark": benchmark}
+            for method, policy in methods.items():
+                rows.append({**key, "method": method,
+                             **evaluate(table, items, policy, reward)})
+            rows[-1]["thresholds"] = " ".join(f"{t:g}" for t in tuned)
+            rows.append({**key, "method": "oracle", **oracle_metrics(table, items)})
     return rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--dataset", default="gdc")
+    parser.add_argument("--dataset", default="general")
     parser.add_argument("--folds", nargs="+", type=int, default=[0, 1, 2, 3, 4])
+    parser.add_argument("--feedback-rounds", type=int, default=0)
+    parser.add_argument("--feedback-cost", type=float, default=0.2)
     args = parser.parse_args()
 
-    rows = run_baselines(args.dataset, args.folds)
-    out = RESULTS_DIR / "baselines" / f"{args.dataset}.csv"
+    rows = run_baselines(args.dataset, args.folds, feedback_rounds=args.feedback_rounds,
+                         feedback_cost=args.feedback_cost)
+    suffix = f"_feedback{args.feedback_rounds}" if args.feedback_rounds else ""
+    out = RESULTS_DIR / args.dataset / f"baselines{suffix}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     columns = list(dict.fromkeys(key for row in rows for key in row))
     with open(out, "w", newline="") as f:
@@ -151,13 +170,15 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"{'method':<16} {'accuracy':>9} {'avg cost':>9} {'LLM rate':>9}   (mean over folds)")
+    print(f"{'method':<16} {'accuracy':>9} {'avg cost':>9} {'LLM rate':>9} {'feedback':>9}"
+          "   (mean over folds)")
     for method in dict.fromkeys(row["method"] for row in rows):
-        selected = [row for row in rows if row["method"] == method]
+        selected = [r for r in rows if r["method"] == method and r["benchmark"] == "all"]
         print(
             f"{method:<16} {np.mean([r['accuracy'] for r in selected]):9.4f} "
             f"{np.mean([r['avg_cost'] for r in selected]):9.4f} "
-            f"{np.mean([r['llm_rate'] for r in selected]):9.4f}"
+            f"{np.mean([r['llm_rate'] for r in selected]):9.4f} "
+            f"{np.mean([r.get('avg_feedback', 0.0) for r in selected]):9.4f}"
         )
     print(f"written to {out}")
 

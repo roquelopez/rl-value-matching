@@ -1,10 +1,11 @@
 """Collect every finished run into one table.
 
-    python -m selector.aggregate
+    python -m selector.aggregate [--dataset general]
 
-Reads `results/<experiment>/<run>/metrics.json` and writes
-`results/summary.csv` (one row per run: its configuration and its metrics),
-then prints the mean and standard deviation per variant over folds and seeds.
+Reads `results/<dataset>/<experiment>/<run>/metrics.json` and writes
+`results/<dataset>/summary.csv` (one row per run: its configuration and its
+metrics, overall and per benchmark), then prints the mean and standard
+deviation per variant over folds and seeds.
 """
 
 import argparse
@@ -16,12 +17,12 @@ from pathlib import Path
 import numpy as np
 
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
-REPORTED = ("accuracy", "avg_cost", "llm_rate", "avg_probes", "reward")
+REPORTED = ("accuracy", "avg_cost", "llm_rate", "avg_probes", "reward", "avg_feedback")
 
 
 def collect(results_dir=RESULTS_DIR):
     rows = []
-    for path in sorted(Path(results_dir).glob("*/*/metrics.json")):
+    for path in sorted(Path(results_dir).glob("*/*/metrics.json")):  # experiment/run
         with open(path) as f:
             metrics = json.load(f)
         config = metrics["config"]
@@ -32,17 +33,21 @@ def collect(results_dir=RESULTS_DIR):
         for split in ("train", "val", "test"):
             for key, value in metrics[split].items():
                 row[f"{split}_{key}"] = value
+        for name, by_benchmark in metrics.get("test_by_benchmark", {}).items():
+            for key in ("accuracy", "avg_cost", "llm_rate", "avg_feedback"):
+                row[f"test_{name}_{key}"] = by_benchmark[key]
         for other, other_metrics in metrics.get("transfer", {}).items():
             for key in REPORTED:
-                row[f"{other}_{key}"] = other_metrics[key]
+                row[f"{other}_{key}"] = other_metrics.get(key)
         rows.append(row)
     return rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--results-dir", default=str(RESULTS_DIR))
+    parser.add_argument("--dataset", default="general")
     args = parser.parse_args()
+    args.results_dir = RESULTS_DIR / args.dataset
 
     rows = collect(args.results_dir)
     if not rows:

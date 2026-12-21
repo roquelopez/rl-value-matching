@@ -1,8 +1,8 @@
-"""Train one PPO agent and evaluate it on held-out studies.
+"""Train one PPO agent and evaluate it on held-out tables.
 
     python -m selector.train --reward cost_regret --seed 0 --fold 0
 
-Writes to `results/<experiment>/<run_name>/`:
+Writes to `results/<dataset>/<experiment>/<run_name>/`:
 
     config.json     every hyperparameter of the run
     curve.csv       one row per PPO update (training and validation curves)
@@ -10,9 +10,9 @@ Writes to `results/<experiment>/<run_name>/`:
     episodes.csv    what the agent did on every test item (for error analysis)
     model.pt        weights of the selected checkpoint
 
-Model selection: the policy is evaluated greedily on the validation studies
+Model selection: the policy is evaluated greedily on the validation tables
 every `eval_every` updates and the checkpoint with the best validation reward
-(under the run's own reward function) is the one reported on the test studies.
+(under the run's own reward function) is the one reported on the test tables.
 """
 
 import argparse
@@ -37,16 +37,19 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 @dataclass
 class Config:
     # --- data ---
-    dataset: str = "gdc"
-    fold: int = 0  # which fold of studies is the test set
+    dataset: str = "general"  # a benchmark or a pool of them (selector/data.py)
+    fold: int = 0  # which fold of tables is the test set
     n_folds: int = 5
     seed: int = 0
-    transfer: tuple = ("wt", "ss")  # other benchmarks to test on, zero-shot
+    transfer: tuple = ()  # other benchmarks to test on, zero-shot
     # --- reward (selector/env.py) ---
     reward: str = "cost_regret"  # accuracy | linear_cost | cost_regret
     cost_weight: float = 1.0
     step_penalty: float = 0.2
     wrong_penalty: float = -2.0
+    # --- user feedback (selector/env.py); 0 rounds = no feedback ---
+    feedback_rounds: int = 0
+    feedback_cost: float = 0.2
     # --- networks ---
     hidden: tuple = (64, 64)
     activation: str = "tanh"
@@ -76,7 +79,7 @@ class Config:
 
 def run_dir(config):
     name = config.run_name or f"fold{config.fold}_seed{config.seed}"
-    return RESULTS_DIR / config.experiment / name
+    return RESULTS_DIR / config.dataset / config.experiment / name
 
 
 def train(config, out_dir=None, verbose=True):
@@ -90,7 +93,8 @@ def train(config, out_dir=None, verbose=True):
     table = load_table(config.dataset)
     split = split_indices(table, config.fold, config.n_folds)
     reward = make_reward(
-        config.reward, config.cost_weight, config.step_penalty, config.wrong_penalty
+        config.reward, config.cost_weight, config.step_penalty, config.wrong_penalty,
+        config.feedback_rounds, config.feedback_cost,
     )
     weights = (
         balanced_sample_weights(table, split["train"])
@@ -187,7 +191,8 @@ def train(config, out_dir=None, verbose=True):
         if update % config.eval_every == 0 or update == n_updates:
             val = evaluate(table, split["val"], greedy_policy(model), reward)
             row.update({f"val_{k}": val[k] for k in
-                        ("reward", "accuracy", "avg_cost", "llm_rate", "avg_probes")})
+                        ("reward", "accuracy", "avg_cost", "llm_rate", "avg_probes",
+                         "avg_feedback")})
             if val["reward"] > best["reward"]:
                 best = {
                     "reward": val["reward"],
@@ -219,6 +224,20 @@ def train(config, out_dir=None, verbose=True):
     metrics["test"], episodes = evaluate(
         table, split["test"], policy, reward, return_episodes=True
     )
+    # The same test episodes, broken down by benchmark.
+    metrics["test_by_benchmark"] = {}
+    benchmark = table.benchmark[episodes["item"]]
+    used_llm = np.array(["llm" in chain.split(">") for chain in episodes["chain"]])
+    for b, name in enumerate(table.benchmark_names):
+        rows = benchmark == b
+        if rows.any():
+            metrics["test_by_benchmark"][name] = {
+                "n_items": int(rows.sum()),
+                "accuracy": float(episodes["correct"][rows].mean()),
+                "avg_cost": float(episodes["cost"][rows].mean()),
+                "llm_rate": float(used_llm[rows].mean()),
+                "avg_feedback": float(episodes["n_rejections"][rows].mean()),
+            }
     # Zero-shot transfer: the same policy on benchmarks from other domains.
     metrics["transfer"] = {}
     for other in config.transfer:
@@ -242,13 +261,15 @@ def train(config, out_dir=None, verbose=True):
             writer.writerows(curve)
         with open(out_dir / "episodes.csv", "w", newline="") as f:
             writer = csv.writer(f)
-            writer.writerow(["item", "correct", "answered_by", "n_probes", "cost", "chain"])
+            writer.writerow(["item", "correct", "answered_by", "n_probes", "n_rejections",
+                             "cost", "chain"])
             for i in range(len(episodes["item"])):
                 held = episodes["held_by"][i]
                 writer.writerow([
                     int(episodes["item"][i]), int(episodes["correct"][i]),
                     PRIMITIVE_NAMES[held] if held >= 0 else "none",
-                    int(episodes["n_probes"][i]), round(float(episodes["cost"][i]), 3),
+                    int(episodes["n_probes"][i]), int(episodes["n_rejections"][i]),
+                    round(float(episodes["cost"][i]), 3),
                     episodes["chain"][i],
                 ])
         torch.save(best["state"], out_dir / "model.pt")

@@ -34,6 +34,8 @@ def evaluate(table, items, policy, reward, costs=PRIMITIVE_COSTS, return_episode
     llm_rate      share of items on which the LLM primitive was called
     avg_probes    mean number of primitives run per item
     reward        mean episode return under `reward`
+    avg_feedback  mean number of answers the user rejected per item
+    first_accuracy  share of items whose *first* accepted answer was right
     solved_<p>    share of items answered correctly with primitive p's candidate
     probed_<p>    share of items on which primitive p was run
     """
@@ -42,6 +44,7 @@ def evaluate(table, items, policy, reward, costs=PRIMITIVE_COSTS, return_episode
     correct = np.zeros(n, dtype=bool)
     held_by = np.full(n, -1, dtype=np.int64)
     n_probes = np.zeros(n, dtype=np.int64)
+    n_rejections = np.zeros(n, dtype=np.int64)
     cost = np.zeros(n, dtype=np.float32)
     used = np.zeros((n, n_prim), dtype=bool)
     returns = np.zeros(n, dtype=np.float32)
@@ -54,9 +57,12 @@ def evaluate(table, items, policy, reward, costs=PRIMITIVE_COSTS, return_episode
         if not mask[active, actions[active]].all():
             raise ValueError("policy chose an illegal action")
         for i in np.flatnonzero(active & (actions != env.accept_action)):
-            chains[i].append(int(actions[i]))
-        _, _, finished = env.step(actions)
+            chains[i].append(PRIMITIVE_NAMES[int(actions[i])])
+        _, done, finished = env.step(actions)
+        for i in np.flatnonzero(active & (actions == env.accept_action) & ~done):
+            chains[i].append("REJECTED")
         idx = finished["env"]
+        n_rejections[idx] = finished["n_rejections"]
         correct[idx] = finished["correct"]
         held_by[idx] = finished["held_by"]
         n_probes[idx] = finished["n_probes"]
@@ -71,6 +77,8 @@ def evaluate(table, items, policy, reward, costs=PRIMITIVE_COSTS, return_episode
         "llm_rate": float(used[:, -1].mean()),
         "avg_probes": float(n_probes.mean()),
         "reward": float(returns.mean()),
+        "avg_feedback": float(n_rejections.mean()),
+        "first_accuracy": float((correct & (n_rejections == 0)).mean()),
     }
     for p, name in enumerate(PRIMITIVE_NAMES[:n_prim]):
         metrics[f"solved_{name}"] = float((correct & (held_by == p)).mean())
@@ -82,9 +90,10 @@ def evaluate(table, items, policy, reward, costs=PRIMITIVE_COSTS, return_episode
             "correct": correct,
             "held_by": held_by,
             "n_probes": n_probes,
+            "n_rejections": n_rejections,
             "cost": cost,
             "return": returns,
-            "chain": [">".join(PRIMITIVE_NAMES[a] for a in chain) for chain in chains],
+            "chain": [">".join(chain) for chain in chains],
         }
         return metrics, episodes
     return metrics

@@ -37,7 +37,7 @@ def read_entry(entry):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", required=True, help="parent project's LLM cache file")
-    parser.add_argument("--datasets", nargs="+", default=["gdc", "wt", "ss"])
+    parser.add_argument("--datasets", nargs="+", default=["wt", "ss", "autofj", "kbwt"])
     args = parser.parse_args()
 
     with open(args.cache) as f:
