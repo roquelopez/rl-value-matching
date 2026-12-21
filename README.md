@@ -7,8 +7,7 @@ Course project (Deep Learning, Fall 2026).
 (e.g. `"George Washington"`). It can try cheap string matchers or call an
 expensive LLM. How do the **reward design**, the **network architecture** and
 the **PPO training choices** (exploration, variance reduction) change what the
-agent learns and where it lands on the cost / accuracy trade-off? And when
-does the problem actually need a sequential decision maker?
+agent learns and where it lands on the cost / accuracy trade-off?
 
 ## The task
 
@@ -81,7 +80,7 @@ python -m selector.sweep --workers 8               # all experiments (about 35 m
 python -m selector.aggregate                       # -> results/general/summary.csv
 python -m selector.baselines                       # non-learned baselines
 python -m selector.baselines --feedback-rounds 1   # the same, with user feedback
-python -m selector.classifier                      # supervised routers
+python -m selector.classifier                      # supervised classifier baseline
 python -m selector.figures                         # -> figures/general/*.png
 ```
 
@@ -130,13 +129,21 @@ Reward formulations (`selector/env.py`), with `c` the cost of a primitive and
 
 **Non-learned baselines** (`selector/baselines.py`): each primitive alone, a
 random policy, a cheapest-first cascade with a confidence threshold (swept, and
-tuned per primitive on the training tables), and a gold-based oracle.
+tuned per primitive on the training tables).
 
-**Supervised routers** (`selector/classifier.py`). To test whether RL is needed
-at all, an MLP of the same size is trained with cross-entropy to predict the
-cheapest primitive that solves a value: once from the features only
-(`one_shot`), and once after running every cheap primitive and seeing their
-confidences (`probe_all`).
+**Classifier baseline** (`selector/classifier.py`). An MLP of the same size as
+the policy, trained with cross-entropy to predict the cheapest primitive that
+solves a value from its features; it runs that primitive and returns its answer.
+
+**Other methods** (`other_matchers/`, see its README). Auto-FuzzyJoin (no LLM)
+and LOTUS (an LLM decides every value), run from their own repositories (git
+submodules) on the same column pairs and scored on the same test tables:
+
+```bash
+git submodule update --init --recursive
+python -m other_matchers.autofj.driver             # -> results/general/other_matchers.csv
+python -m other_matchers.lotus.driver              # calls a paid LLM API, see the README
+```
 
 ## Main results
 
@@ -146,21 +153,19 @@ Test tables of the pooled benchmarks, mean over 5 folds × 5 seeds
 | Method | Accuracy | Avg cost | LLM rate | Rejections / value |
 |---|---|---|---|---|
 | Best cheap primitive alone (semantic) | 0.589 | 0.08 | 0% | – |
-| One-shot classifier | 0.830 | 0.29 | 35% | – |
+| Classifier | 0.830 | 0.29 | 35% | – |
 | Tuned cascade | 0.899 | 0.47 | 47% | – |
 | PPO, linear cost (w = 1) | 0.831 | 0.34 | 36% | – |
 | PPO baseline, cost regret (w = 1) | 0.917 | 0.57 | 67% | – |
 | LLM alone | 0.955 | 0.80 | 100% | – |
-| Tuned cascade, 1 rejection allowed | 0.944 | 0.44 | 44% | 0.36 |
-| PPO, 1 rejection allowed | 0.958 | 0.41 | 42% | 0.38 |
-| Oracle (uses gold) | 0.960 | 0.24 | – | – |
+| Tuned cascade + user feedback (1 rejection) | 0.944 | 0.44 | 44% | 0.36 |
+| PPO + user feedback (1 rejection) | 0.958 | 0.41 | 42% | 0.38 |
 
 - The reward decides the regime: with a cost weight of 0.5 or less the agent
   calls the LLM on 99% of the values, with 2 or more it never does.
 - Entropy coefficient and GAE λ change the accuracy by about 0.02 at most.
-- Without feedback the agent never tries a second primitive and is matched by
-  a classifier at equal cost; with feedback it learns to try a cheap primitive
-  first and escalate after a rejection.
+- With user feedback the agent learns to try a cheap primitive first and to
+  escalate after a rejection.
 
 ## Baseline hyperparameters
 
@@ -190,11 +195,12 @@ selector/
   ppo.py          actor-critic networks, GAE, the PPO update
   evaluate.py     one scorer for the agent and for every baseline
   baselines.py    non-learned baselines
-  classifier.py   supervised routers (is RL needed?)
+  classifier.py   supervised classifier baseline
   train.py        one training run
   sweep.py        the experiment grids, parallel / SLURM runner
   aggregate.py    collects runs into results/<dataset>/summary.csv
   figures.py      the figures of the report -> figures/<dataset>/
+other_matchers/   third-party methods (Auto-FuzzyJoin, LOTUS) as git submodules, with drivers
 tests/            unit tests (environment, rewards, feedback, GAE, PPO, pipeline)
 data/datasets/    the benchmarks as column pairs with gold mappings
 data/llm_answers/ recorded LLM answers (no API call is made here)

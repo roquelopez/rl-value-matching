@@ -1,0 +1,6 @@
+[submodule "other_matchers/autofj/repo"]
+	path = other_matchers/autofj/repo
+	url = https://github.com/Asai-Yume/AutomaticFuzzyJoin.git
+[submodule "other_matchers/lotus/repo"]
+	path = other_matchers/lotus/repo
+	url = https://github.com/Asai-Yume/lotus.git

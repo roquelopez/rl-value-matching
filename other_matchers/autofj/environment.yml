@@ -1,0 +1,14 @@
+name: autofj
+channels:
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - numpy==1.26.4
+      - pandas==2.2.3
+      - nltk==3.8.1
+      - ngram==4.0.3
+      - editdistance==0.8.1
+      - jellyfish==1.1.0
+      - spacy==3.7.5

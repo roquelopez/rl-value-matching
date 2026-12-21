@@ -1,24 +1,17 @@
-"""Supervised routers: is reinforcement learning needed, or would a classifier do?
+"""A supervised baseline: a classifier that picks one primitive per value.
 
     python -m selector.classifier [--dataset general]
 
-Both classifiers use the same MLP as the agent's policy (2 x 64, tanh), the
-same table-level folds and seeds, and the same labels the reward is built
-from (which primitive is the cheapest one that solves a value).
-
-    one_shot    sees only what the agent sees *before* acting (the 15 features),
-                picks ONE primitive and accepts its answer. It cannot react to
-                a low confidence: no second try.
-
-    probe_all   runs every cheap primitive on every value (paying for all
-                three), sees their confidences, then picks whose answer to
-                trust or calls the LLM. It gets the agent's information, but
-                not the agent's choice of what to pay for.
+The classifier is the same MLP as the agent's policy (2 x 64, tanh), trained
+with cross-entropy on the same table-level folds and seeds. Its label is the
+quantity the agent's reward is built from: which primitive is the cheapest one
+that solves a value. It sees the features the agent sees before acting, picks
+one primitive and accepts its answer.
 
 As in the agent's environment, a value that is literally in the vocabulary is
 answered by the free identity primitive.
 
-Writes `results/<dataset>/classifier.csv` (one row per method, fold, seed and
+Writes `results/<dataset>/classifier.csv` (one row per fold, seed and
 benchmark; benchmark "all" is the whole test split).
 """
 
@@ -39,21 +32,9 @@ LLM = 4
 WRONG_PENALTY = -2.0
 
 
-def inputs_and_cost(table, method):
-    """Classifier inputs and the cost of answering with each primitive."""
-    costs = np.asarray(PRIMITIVE_COSTS, dtype=np.float32)
-    if method == "one_shot":
-        x = table.features
-        answer_cost = costs.copy()  # only the chosen primitive runs
-    else:
-        x = np.concatenate([table.features, table.conf[:, CHEAP]], axis=1)
-        answer_cost = np.full(len(costs), costs[CHEAP].sum(), dtype=np.float32)
-        answer_cost[LLM] += costs[LLM]  # the cheap ones always run
-    return x.astype(np.float32), answer_cost
-
-
-def score(table, items, choice, answer_cost):
+def score(table, items, choice):
     """Accuracy, cost and reward of answering `items` with primitive `choice`."""
+    answer_cost = np.asarray(PRIMITIVE_COSTS, dtype=np.float32)
     in_vocabulary = table.features[items, 0] == 1.0
     choice = np.where(in_vocabulary, 0, choice)
     cost = np.where(in_vocabulary, 0.0, answer_cost[choice])
@@ -68,10 +49,10 @@ def score(table, items, choice, answer_cost):
     }
 
 
-def train_classifier(table, method, fold, seed, epochs=300, lr=3e-3):
+def train_classifier(table, fold, seed, epochs=300, lr=3e-3):
     torch.manual_seed(seed)
     split = split_indices(table, fold)
-    x, answer_cost = inputs_and_cost(table, method)
+    x = table.features.astype(np.float32)
     # Label: the cheapest primitive that solves the value; the LLM if none does.
     label, _ = table.cheapest_solver(PRIMITIVE_COSTS)
     label = np.where(label >= table.n_primitives, LLM, label)
@@ -99,17 +80,17 @@ def train_classifier(table, method, fold, seed, epochs=300, lr=3e-3):
         loss.backward()
         optimizer.step()
         if epoch % 10 == 0:  # same model selection as the agent: validation reward
-            reward = score(table, split["val"], predict(split["val"]), answer_cost)["reward"]
+            reward = score(table, split["val"], predict(split["val"]))["reward"]
             if reward > best_reward:
                 best_reward = reward
                 best_state = {k: v.clone() for k, v in model.state_dict().items()}
     model.load_state_dict(best_state)
     test = split["test"]
-    results = {"all": score(table, test, predict(test), answer_cost)}
+    results = {"all": score(table, test, predict(test))}
     if len(table.benchmark_names) > 1:
         for b, name in enumerate(table.benchmark_names):
             items = test[table.benchmark[test] == b]
-            results[name] = score(table, items, predict(items), answer_cost)
+            results[name] = score(table, items, predict(items))
     return results
 
 
@@ -123,17 +104,16 @@ def main():
 
     table = load_table(args.dataset)
     rows = []
-    for method in ("one_shot", "probe_all"):
-        for fold in args.folds:
-            for seed in args.seeds:
-                for benchmark, metrics in train_classifier(table, method, fold, seed).items():
-                    rows.append({"dataset": args.dataset, "method": method, "fold": fold,
-                                 "seed": seed, "benchmark": benchmark, **metrics})
-        selected = [r for r in rows if r["method"] == method and r["benchmark"] == "all"]
-        print(f"{method:<10} accuracy {np.mean([r['accuracy'] for r in selected]):.4f} "
-              f"±{np.std([r['accuracy'] for r in selected]):.4f}  "
-              f"cost {np.mean([r['avg_cost'] for r in selected]):.4f}  "
-              f"LLM rate {np.mean([r['llm_rate'] for r in selected]):.4f}")
+    for fold in args.folds:
+        for seed in args.seeds:
+            for benchmark, metrics in train_classifier(table, fold, seed).items():
+                rows.append({"dataset": args.dataset, "method": "classifier", "fold": fold,
+                             "seed": seed, "benchmark": benchmark, **metrics})
+    selected = [r for r in rows if r["benchmark"] == "all"]
+    print(f"classifier accuracy {np.mean([r['accuracy'] for r in selected]):.4f} "
+          f"±{np.std([r['accuracy'] for r in selected]):.4f}  "
+          f"cost {np.mean([r['avg_cost'] for r in selected]):.4f}  "
+          f"LLM rate {np.mean([r['llm_rate'] for r in selected]):.4f}")
 
     out = RESULTS_DIR / args.dataset / "classifier.csv"
     out.parent.mkdir(parents=True, exist_ok=True)

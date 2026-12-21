@@ -90,7 +90,6 @@ def pareto(summary, baselines):
     ax.plot(cascade.avg_cost, cascade.accuracy, color=GRAY, lw=1.5, marker="o", ms=3.5,
             label="confidence-threshold cascade (threshold swept)", zorder=2)
     references = [("cascade_tuned", "D", 34, "tuned cascade", (8, -3)),
-                  ("oracle", "*", 80, "oracle (uses gold)", (8, -3)),
                   ("single:llm", "X", 44, "LLM only", (7, 8))]
     for method, marker, size, label, offset in references:
         ax.scatter(base.avg_cost[method], base.accuracy[method], marker=marker, s=size,
