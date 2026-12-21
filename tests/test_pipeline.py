@@ -1,0 +1,120 @@
+"""Primitives, features, the data split, baselines and one short real run."""
+
+import numpy as np
+import pytest
+
+from selector.baselines import cascade_policy, oracle_metrics, single_policy, uniform_cascade
+from selector.data import OUTCOME_DIR, group_folds, load_table, split_indices
+from selector.env import make_reward
+from selector.evaluate import evaluate
+from selector.features import FEATURE_DIM, compute_features
+from selector.primitives import (
+    IdentityPrimitive,
+    LexicalPrimitive,
+    RecordedLLMPrimitive,
+    StructuralPrimitive,
+    llm_cache_key,
+)
+
+needs_gdc = pytest.mark.skipif(
+    not (OUTCOME_DIR / "gdc.npz").exists(),
+    reason="run `python -m selector.precompute` first",
+)
+
+TARGETS = ["Not Reported", "Stage IIA", "Stage IIB", "Adenocarcinoma, NOS"]
+
+
+def test_cheap_primitives():
+    assert IdentityPrimitive([], TARGETS).match("Stage IIA") == ("Stage IIA", 1.0)
+    assert IdentityPrimitive([], TARGETS).match("stage 2a") == (None, 0.0)
+    candidate, confidence = LexicalPrimitive([], TARGETS).match("Stage IIa")
+    assert candidate == "Stage IIA" and 0.8 < confidence <= 1.0
+    candidate, confidence = StructuralPrimitive(["adenocarcinoma"], TARGETS).match("adenocarcinoma")
+    assert candidate == "Adenocarcinoma, NOS" and 0.0 < confidence <= 1.0
+    assert LexicalPrimitive([], []).match("x") == (None, -1.0)
+
+
+def test_recorded_llm_replays_answers():
+    answers = {
+        llm_cache_key("IIA", TARGETS): {"target": "Stage IIA", "score": 0.9},
+        llm_cache_key("???", TARGETS): {"target": None, "score": 0.0},
+    }
+    llm = RecordedLLMPrimitive([], TARGETS, answers)
+    assert llm.match("IIA") == ("Stage IIA", 0.9)
+    assert llm.match("???") == (None, 0.0)  # asked, no usable answer
+    assert llm.match("never asked") == (None, -1.0)
+    # the key does not depend on the order of the vocabulary
+    assert llm_cache_key("IIA", TARGETS) == llm_cache_key("IIA", TARGETS[::-1])
+
+
+def test_features_are_bounded_and_flag_exact_copies():
+    llm_features = {"column_relation": "same_concept", "source_entity": "Text"}
+    features = compute_features("Stage IIA", TARGETS, llm_features)
+    assert len(features) == FEATURE_DIM
+    assert features[0] == 1.0 and all(0.0 <= f <= 1.0 for f in features)
+    assert compute_features("stage two a", TARGETS, llm_features)[0] == 0.0
+    assert len(compute_features("x", TARGETS, None)) == FEATURE_DIM
+
+
+def test_baseline_policies(toy_table):
+    reward = make_reward("cost_regret")
+    items = np.arange(toy_table.n_items)
+    llm = evaluate(toy_table, items, single_policy(4), reward)
+    assert llm["accuracy"] == pytest.approx(0.75) and llm["llm_rate"] == 1.0
+    # threshold 0.9: accepts identity (item 0) and lexical 0.95 (item 1),
+    # falls through to the LLM on items 2 and 3
+    cascade = evaluate(toy_table, items, uniform_cascade(0.9), reward)
+    assert cascade["accuracy"] == pytest.approx(0.75)
+    assert cascade["llm_rate"] == pytest.approx(0.5)
+    # a threshold of 0 accepts the first candidate: never reaches the LLM
+    eager = evaluate(toy_table, items, cascade_policy([0, 0, 0, 0, 0]), reward)
+    assert eager["llm_rate"] == 0.0 and eager["accuracy"] == pytest.approx(0.5)
+    oracle = oracle_metrics(toy_table, items)
+    assert oracle["accuracy"] >= max(llm["accuracy"], cascade["accuracy"])
+    assert oracle["avg_cost"] == pytest.approx((0.0 + 0.02 + 0.80 + 0.0) / 4)
+
+
+@needs_gdc
+def test_split_never_shares_a_study():
+    table = load_table("gdc")
+    assert len(set(group_folds(table).values())) == 5
+    seen_as_test = []
+    for fold in range(5):
+        split = split_indices(table, fold)
+        groups = {name: set(table.group[idx]) for name, idx in split.items()}
+        assert not groups["train"] & groups["test"]
+        assert not groups["train"] & groups["val"]
+        assert not groups["val"] & groups["test"]
+        assert sum(len(idx) for idx in split.values()) == table.n_items
+        seen_as_test.extend(split["test"])
+    # every item is a test item in exactly one fold
+    assert sorted(seen_as_test) == list(range(table.n_items))
+
+
+@needs_gdc
+def test_outcome_table_is_consistent():
+    table = load_table("gdc")
+    assert table.features.shape == (table.n_items, FEATURE_DIM)
+    assert not (table.correct & ~table.has_cand).any()  # correct implies a candidate
+    assert ((table.conf >= -1) & (table.conf <= 1)).all()
+    # identity answers exactly the values that are in the vocabulary
+    assert np.array_equal(table.has_cand[:, 0], table.features[:, 0] == 1.0)
+
+
+@needs_gdc
+def test_short_training_run_beats_cheap_primitives(tmp_path):
+    from selector.train import Config, train
+
+    config = Config(total_steps=120_000, transfer=(), seed=0, fold=0)
+    metrics = train(config, out_dir=tmp_path, verbose=False)
+    table = load_table("gdc")
+    test = split_indices(table, 0)["test"]
+    best_cheap = max(table.correct[test, p].mean() for p in (1, 2, 3))
+    assert metrics["test"]["accuracy"] > best_cheap + 0.05
+    assert metrics["test"]["avg_cost"] < 0.8  # cheaper than always calling the LLM
+    for name in ("config.json", "curve.csv", "metrics.json", "episodes.csv", "model.pt"):
+        assert (tmp_path / name).exists()
+
+    # same seed, same result
+    again = train(config, out_dir=None, verbose=False)
+    assert again["test"] == metrics["test"]

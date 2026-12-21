@@ -1,0 +1,9 @@
+numpy
+torch
+rapidfuzz
+scikit-learn
+pandas
+matplotlib
+pytest
+# only needed to rebuild data/outcomes/ (python -m selector.precompute):
+sentence-transformers
