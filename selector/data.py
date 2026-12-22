@@ -40,6 +40,12 @@ def figures_dir(dataset=DEFAULT_DATASET):
 
 @dataclass
 class OutcomeTable:
+    """What every primitive answered on every source value (the "items").
+
+    One row per item, one column per primitive in `PRIMITIVE_NAMES` order. The
+    environment replays these arrays; no primitive runs during training.
+    """
+
     name: str
     features: np.ndarray  # [n, F] float32
     conf: np.ndarray  # [n, P] float32, -1 = abstain
@@ -53,14 +59,17 @@ class OutcomeTable:
 
     @property
     def n_items(self):
+        """Number of source values."""
         return self.features.shape[0]
 
     @property
     def n_primitives(self):
+        """Number of primitives."""
         return self.conf.shape[1]
 
     @property
     def feature_dim(self):
+        """Number of features per source value."""
         return self.features.shape[1]
 
     def cheapest_solver(self, costs):

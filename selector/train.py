@@ -35,6 +35,10 @@ from selector.primitives import PRIMITIVE_COSTS, PRIMITIVE_NAMES
 
 @dataclass
 class Config:
+    """Every setting of one training run. The defaults are the default agent of
+    the report (cost-regret reward, 2x64 tanh networks, no user feedback).
+    """
+
     # --- data ---
     dataset: str = "general"  # a benchmark or a pool of them (selector/data.py)
     fold: int = 0  # which fold of tables is the test set
@@ -77,6 +81,9 @@ class Config:
 
 
 def run_dir(config):
+    """Folder of a run: `results/<experiment>/<run_name>/` (under
+    `results/<dataset>/` for a dataset other than the default).
+    """
     name = config.run_name or f"fold{config.fold}_seed{config.seed}"
     return results_dir(config.dataset) / config.experiment / name
 
@@ -287,6 +294,7 @@ def train(config, out_dir=None, verbose=True):
 
 
 def _parse_args():
+    """Build a `Config` from the command line: one `--flag` per field."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     for field in fields(Config):
         flag = f"--{field.name.replace('_', '-')}"

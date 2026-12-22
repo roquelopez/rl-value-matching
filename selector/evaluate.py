@@ -18,6 +18,7 @@ def greedy_policy(model):
     """The trained agent at test time: the most probable legal action."""
 
     def policy(env, obs, mask):
+        """The most probable legal action of the model for each episode."""
         action, _, _ = model.act(
             torch.from_numpy(obs), torch.from_numpy(mask), greedy=True
         )

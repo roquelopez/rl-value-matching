@@ -15,6 +15,7 @@ _ACTIVATIONS = {"tanh": nn.Tanh, "relu": nn.ReLU}
 
 
 def _layer(in_dim, out_dim, gain):
+    """Linear layer with orthogonal weights (scaled by `gain`) and zero bias."""
     layer = nn.Linear(in_dim, out_dim)
     nn.init.orthogonal_(layer.weight, gain)
     nn.init.zeros_(layer.bias)
@@ -39,6 +40,9 @@ class ActorCritic(nn.Module):
 
     def __init__(self, obs_dim, n_actions, hidden=(64, 64), activation="tanh",
                  shared_trunk=False):
+        """Build the policy and value networks for observations of size `obs_dim`
+        and `n_actions` actions; `hidden` lists the hidden layer sizes.
+        """
         super().__init__()
         self.shared_trunk = shared_trunk
         self.policy_body, width = _mlp(obs_dim, hidden, activation)
@@ -60,11 +64,15 @@ class ActorCritic(nn.Module):
 
     @torch.no_grad()
     def act(self, obs, mask, greedy=False):
+        """Choose one action per observation: sampled, or the most probable one
+        if `greedy`. Returns (action, its log-probability, state value).
+        """
         dist, value = self.forward(obs, mask)
         action = dist.probs.argmax(dim=-1) if greedy else dist.sample()
         return action, dist.log_prob(action), value
 
     def n_parameters(self):
+        """Number of trainable parameters (a shared trunk is counted once)."""
         return sum(p.numel() for p in set(self.parameters()))
 
 

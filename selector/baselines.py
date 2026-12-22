@@ -40,6 +40,7 @@ def single_policy(primitive):
     """Run `primitive` (after a forced identity check, if any), then accept."""
 
     def policy(env, obs, mask):
+        """Run the primitive, then accept (identity first where it is forced)."""
         can_accept = mask[:, env.accept_action]
         done_with_it = env.used[:, primitive] | ~mask[:, primitive]
         first_legal = mask.argmax(axis=1)
@@ -50,9 +51,11 @@ def single_policy(primitive):
 
 
 def random_policy(seed=0):
+    """Pick uniformly among the legal actions at every step."""
     rng = np.random.default_rng(seed)
 
     def policy(env, obs, mask):
+        """One uniformly random legal action per episode."""
         scores = rng.random(mask.shape) * mask
         return scores.argmax(axis=1)
 
@@ -64,6 +67,9 @@ def cascade_policy(thresholds):
     thresholds = np.asarray(thresholds, dtype=np.float32)
 
     def policy(env, obs, mask):
+        """Accept a candidate that reaches its threshold, or the last one left;
+        otherwise run the cheapest primitive not tried yet.
+        """
         held = env.held_by >= 0
         confident = held & (env.held_conf >= thresholds[np.maximum(env.held_by, 0)])
         can_accept = mask[:, env.accept_action]
@@ -150,6 +156,9 @@ def run_baselines(dataset="general", folds=(0, 1, 2, 3, 4), n_folds=5, feedback_
 
 
 def main():
+    """Score every baseline on the test tables and write `baselines.csv`
+    (`baselines_feedback<R>.csv` with user feedback).
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default="general")
     parser.add_argument("--folds", nargs="+", type=int, default=[0, 1, 2, 3, 4])

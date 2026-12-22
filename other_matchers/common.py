@@ -39,6 +39,7 @@ SCORE_HEADER = ["dataset", "fold", "benchmark", "method", "n_items", "accuracy",
 
 
 def load_columns(benchmark):
+    """The column pairs of a benchmark, as stored in `data/datasets/`."""
     with open(DATASET_DIR / f"{benchmark}.json", encoding="utf-8") as f:
         return json.load(f)
 
@@ -69,6 +70,7 @@ def gold_by_source(column):
 
 
 def write_csv(path, header, rows):
+    """Write `rows` under `header` to `path`, creating its folder."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
@@ -101,12 +103,16 @@ def column_predictions(index, column, predicted, llm_requests=0.0):
 
 
 def write_predictions(method, benchmark, rows):
+    """Write the predictions of `method` on `benchmark` and return the path."""
     path = PREDICTION_DIR / method / f"{benchmark}.csv"
     write_csv(path, PREDICTION_HEADER, [[row[key] for key in PREDICTION_HEADER] for row in rows])
     return path
 
 
 def read_predictions(method, benchmark):
+    """The saved predictions of `method` on `benchmark` (a list of dict rows),
+    or None if it has not been run.
+    """
     path = PREDICTION_DIR / method / f"{benchmark}.csv"
     if not path.is_file():
         return None
@@ -138,6 +144,9 @@ def _aligned(method, benchmark):
 
 
 def _metrics(correct, answered, requests):
+    """Accuracy over all values, coverage (share answered), precision on the
+    answered values and LLM requests per value.
+    """
     n = len(correct)
     return {
         "n_items": n,

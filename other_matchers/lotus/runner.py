@@ -96,6 +96,9 @@ TARGET_COL = "target_value"
 # --------------------------------------------------------------------------- #
 
 def uses_gateway(model, api_base):
+    """True if the model is reached through the Portkey gateway (its name
+    contains "@") or through a custom API base.
+    """
     return "@" in model or bool(api_base)
 
 
@@ -111,6 +114,9 @@ def resolve_temperature(arg, model, gateway):
 
 
 def build_lm(args):
+    """The LOTUS language model for `--lm-model`, through the gateway or the
+    provider API. Raises ValueError if the gateway key is missing.
+    """
     from lotus.models import LM
 
     model = args.lm_model
@@ -159,6 +165,9 @@ def build_lm(args):
 
 
 def build_rm(args):
+    """The local sentence-transformers retriever, with optional query and
+    passage prefixes.
+    """
     from lotus.models import SentenceTransformersRM
 
     class PrefixedRM(SentenceTransformersRM):
@@ -168,16 +177,19 @@ def build_rm(args):
         through convert_query_to_query_vector."""
 
         def __init__(self, *a, query_prefix="", passage_prefix="", **kw):
+            """Same arguments as the parent class, plus the two prefixes."""
             super().__init__(*a, **kw)
             self.query_prefix = query_prefix
             self.passage_prefix = passage_prefix
 
         def __call__(self, docs):
+            """Embed the indexed (target) values, with the passage prefix."""
             if self.passage_prefix:
                 docs = [self.passage_prefix + str(d) for d in docs]
             return super().__call__(docs)
 
         def convert_query_to_query_vector(self, queries):
+            """Embed the query (source) values, with the query prefix."""
             if self.query_prefix and not isinstance(queries, np.ndarray):
                 if isinstance(queries, pd.Series):
                     queries = queries.tolist()
@@ -203,6 +215,7 @@ def build_rm(args):
 
 
 def lm_usage(lm):
+    """Request, token, cache, retry and cost counters of `lm` (zeros if None)."""
     if lm is None:
         return {
             "lm_requests": 0, "lm_prompt_tokens": 0, "lm_completion_tokens": 0,
@@ -230,6 +243,7 @@ def lm_usage(lm):
 # --------------------------------------------------------------------------- #
 
 def read_table(path):
+    """Read a CSV with every cell as a string (no NaN conversion)."""
     return pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8")
 
 
@@ -255,6 +269,7 @@ def retrieve(source, target, k, index_dir, timings):
 
 
 def method_sem_sim_join(source, target, args, index_dir, timings):
+    """Embeddings only: the nearest target of every source, always accepted."""
     cands = retrieve(source, target, 1, index_dir, timings)
     cands["verified"] = True
     cands["raw_output"] = ""
@@ -262,6 +277,9 @@ def method_sem_sim_join(source, target, args, index_dir, timings):
 
 
 def method_topk_verify(source, target, args, lm, instruction, index_dir, timings):
+    """Retrieve the `top_k` nearest targets of every source and let the LLM
+    accept or reject each (source, target) pair.
+    """
     from lotus.sem_ops.sem_filter import sem_filter
     from lotus.templates import task_instructions
 
@@ -279,6 +297,9 @@ def method_topk_verify(source, target, args, lm, instruction, index_dir, timings
 
 
 def method_sem_join(source, target, args, lm, rm, instruction, timings):
+    """LOTUS `sem_join` over the full cross product, with its cascade unless
+    `--no-cascade`; several accepted targets are ranked by embedding similarity.
+    """
     from lotus.types import CascadeArgs
 
     left = pd.DataFrame({"source_id": source["id"].tolist(), SOURCE_COL: source["value"].tolist()})
@@ -360,6 +381,9 @@ def predictions_from_candidates(source, cands):
 # --------------------------------------------------------------------------- #
 
 def main():
+    """Match the two tables of `--table-dir` with the chosen method and write
+    the predictions and `metrics.json` to `--out-dir`.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--table-dir", required=True)
     parser.add_argument("--out-dir", required=True)

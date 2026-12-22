@@ -37,6 +37,7 @@ DATASET = DEFAULT_DATASET
 
 
 def _save(fig, name):
+    """Write `fig` to the figures folder of the dataset and close it."""
     out = figures_dir(DATASET)
     out.mkdir(parents=True, exist_ok=True)
     fig.savefig(out / name, dpi=220)
@@ -263,6 +264,7 @@ def by_benchmark(summary, baselines):
 
 
 def main():
+    """Draw every figure the available results allow."""
     global DATASET
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default="general")

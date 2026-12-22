@@ -41,9 +41,13 @@ class IdentityPrimitive:
     """Exact string membership in the target vocabulary."""
 
     def __init__(self, source_values, target_values):
+        """Index the target vocabulary; `source_values` is unused."""
         self.targets = set(target_values)
 
     def match(self, source_value):
+        """The source value itself with confidence 1 if it is a target value,
+        otherwise no candidate (confidence 0).
+        """
         if source_value in self.targets:
             return source_value, 1.0
         return None, 0.0
@@ -53,10 +57,12 @@ class LexicalPrimitive:
     """Best fuzzy string match (rapidfuzz WRatio); the score is the confidence."""
 
     def __init__(self, source_values, target_values):
+        """Keep the target vocabulary; `source_values` is unused."""
         self.target_values = target_values
         self.target_strs = [str(t) for t in target_values]
 
     def match(self, source_value):
+        """The target with the highest WRatio score, and that score in [0, 1]."""
         result = process.extractOne(str(source_value), self.target_strs)
         if result is None:
             return None, -1.0
@@ -74,6 +80,9 @@ class StructuralPrimitive:
     """
 
     def __init__(self, source_values, target_values, boilerplate_threshold=0.7):
+        """Keep the target vocabulary and find the boilerplate tokens of the
+        source column (those in at least `boilerplate_threshold` of its values).
+        """
         self.target_values = target_values
         self.boilerplate = self._discover_boilerplate(
             source_values, boilerplate_threshold
@@ -81,6 +90,7 @@ class StructuralPrimitive:
 
     @staticmethod
     def _discover_boilerplate(column, threshold):
+        """Tokens that occur in at least `threshold` of the values of `column`."""
         token_counts = Counter()
         if len(column) == 0:
             return set()
@@ -96,6 +106,9 @@ class StructuralPrimitive:
         }
 
     def match(self, source_value):
+        """The best-scoring target and a confidence in [0, 1]; abstains if the
+        vocabulary has no non-empty value.
+        """
         src = str(source_value).lower().strip()
         src_tokens = {
             t
@@ -197,6 +210,9 @@ class SemanticPrimitive:
     """Top-1 cosine similarity between sentence embeddings."""
 
     def __init__(self, source_values, target_values):
+        """Embed the target vocabulary and the whole source column, and record
+        the nearest target of every source value.
+        """
         self.target_values = target_values
         model = _get_embedder()
         self.target_emb = model.encode(
@@ -215,6 +231,9 @@ class SemanticPrimitive:
                 self._answers[source] = (int(best[i]), float(sims[i, best[i]]))
 
     def match(self, source_value):
+        """The nearest target by cosine similarity, and that similarity clipped
+        to [0, 1]. Values outside the source column are embedded on demand.
+        """
         key = str(source_value)
         if key not in self._answers:
             if len(self.target_values) == 0:
@@ -241,15 +260,22 @@ class RecordedLLMPrimitive:
     """
 
     def __init__(self, source_values, target_values, answers):
+        """`answers` maps `llm_cache_key(...)` to the recorded answer
+        (`{"target": ..., "score": ...}`); `source_values` is unused.
+        """
         self.target_values = target_values
         self.answers = answers
 
     @staticmethod
     def load_answers(path):
+        """Read the recorded answers of one benchmark from a JSON file."""
         with open(Path(path)) as f:
             return json.load(f)
 
     def match(self, source_value):
+        """The recorded answer and its score in [0, 1]. Abstains (-1) if the
+        value was never asked; no candidate (0) if the LLM returned nothing usable.
+        """
         entry = self.answers.get(llm_cache_key(source_value, self.target_values))
         if entry is None:
             # Never asked: the recording has no answer for this value.

@@ -9,6 +9,33 @@ expensive LLM. How do the **reward design**, the **network architecture** and
 the **PPO training choices** (exploration, variance reduction) change what the
 agent learns and where it lands on the cost / accuracy trade-off?
 
+## Installation
+
+Python 3.11, on CPU. Clone the repository, create an environment and install
+the requirements:
+
+```bash
+git clone https://github.com/roquelopez/rl_selector.git
+cd rl_selector
+conda create -n rl_selector python=3.11 && conda activate rl_selector
+pip install -r requirements.txt
+```
+
+Without conda, `python -m venv .venv && source .venv/bin/activate` works the
+same way. Check the installation with the tests:
+
+```bash
+pytest -q                      # 31 tests, about 15 seconds
+```
+
+No GPU, API key or network access is needed to train and evaluate: the
+precomputed outcomes (`data/outcomes/`) and the recorded LLM answers
+(`data/llm_answers/`) are in the repository. `sentence-transformers` (the last
+line of `requirements.txt`) is only used to rebuild `data/outcomes/`.
+
+The third-party methods (Auto-FuzzyJoin, LOTUS) are optional and run in their
+own conda environments; see [other_matchers/README.md](other_matchers/README.md).
+
 ## The task
 
 One episode is one source value. At each step the agent either runs one
@@ -60,18 +87,6 @@ Four public value-matching benchmarks, pooled into one dataset (`general`):
 Training needs millions of environment steps, so the primitives are run
 **once** on every value (`selector/precompute.py`) and the environment replays
 the recorded outcomes. One training run takes about 6 seconds on a laptop CPU.
-
-## Setup
-
-```bash
-conda create -n rl_selector python=3.11 && conda activate rl_selector
-pip install -r requirements.txt
-pytest -q                      # 31 tests, about 15 seconds
-```
-
-No GPU, API key or network access is needed: the precomputed outcomes
-(`data/outcomes/`) and the recorded LLM answers (`data/llm_answers/`) are in
-the repository.
 
 ## Reproducing the results
 

@@ -35,6 +35,7 @@ def read_entry(entry):
 
 
 def main():
+    """Copy the answers of the shipped datasets from the parent project's cache."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", required=True, help="parent project's LLM cache file")
     parser.add_argument("--datasets", nargs="+", default=["wt", "ss", "autofj", "kbwt"])

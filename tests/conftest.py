@@ -40,6 +40,9 @@ def make_table(rows):
 
 @pytest.fixture
 def toy_table():
+    """Four hand-made values: an exact copy, one that lexical solves, one that
+    only the LLM solves and one that nothing solves.
+    """
     return make_table(
         [
             # 0: exact copy of a vocabulary term, identity is right

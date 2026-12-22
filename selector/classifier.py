@@ -48,6 +48,12 @@ def score(table, items, choice):
 
 
 def train_classifier(table, fold, seed, epochs=300, lr=3e-3):
+    """Train the classifier on the training tables of `fold` and score it on
+    the test tables.
+
+    The checkpoint with the best validation reward is kept, as for the agent.
+    Returns `{benchmark: metrics}`, with "all" for the whole test split.
+    """
     torch.manual_seed(seed)
     split = split_indices(table, fold)
     x = table.features.astype(np.float32)
@@ -67,6 +73,7 @@ def train_classifier(table, fold, seed, epochs=300, lr=3e-3):
     legal[CHEAP + [LLM]] = True
 
     def predict(items):
+        """The primitive chosen for each of `items` (never identity)."""
         with torch.no_grad():
             logits = model(x_t[items]).masked_fill(~legal, -1e9)
         return logits.argmax(dim=1).numpy()
@@ -93,6 +100,7 @@ def train_classifier(table, fold, seed, epochs=300, lr=3e-3):
 
 
 def main():
+    """Train one classifier per fold and seed and write `classifier.csv`."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default="general")
     parser.add_argument("--folds", nargs="+", type=int, default=[0, 1, 2, 3, 4])

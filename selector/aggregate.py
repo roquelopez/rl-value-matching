@@ -22,6 +22,10 @@ REPORTED = ("accuracy", "avg_cost", "llm_rate", "avg_probes", "reward", "avg_fee
 
 
 def collect(directory=None):
+    """One row per finished run under `directory` (default: the results folder
+    of the report): its configuration, the checkpoint that was selected and its
+    metrics on the train, validation and test tables.
+    """
     rows = []
     directory = Path(directory or results_dir())
     for path in sorted(directory.glob("*/*/metrics.json")):  # experiment/run
@@ -46,6 +50,7 @@ def collect(directory=None):
 
 
 def main():
+    """Write `summary.csv` and print the mean and std of every variant."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default="general")
     args = parser.parse_args()

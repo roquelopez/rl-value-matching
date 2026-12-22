@@ -80,6 +80,7 @@ def materialize(benchmark, index, column):
 
 
 def read_metrics(out_dir):
+    """The `metrics.json` of one column pair, or `{}` if it has none."""
     path = out_dir / "metrics.json"
     if not path.is_file():
         return {}
@@ -88,10 +89,14 @@ def read_metrics(out_dir):
 
 
 def is_done(out_dir):
+    """True if the runner finished this column pair and wrote its predictions."""
     return read_metrics(out_dir).get("status") == "ok" and (out_dir / "predictions.csv").is_file()
 
 
 def run_table(data_dir, out_dir, column, args):
+    """Run LOTUS on one column pair in its own conda environment; the output
+    goes to `out_dir`. Returns whether it succeeded.
+    """
     if out_dir.is_dir():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
@@ -125,6 +130,10 @@ def read_answers(out_dir):
 
 
 def run_benchmark(benchmark, label, args):
+    """Run every column pair of `benchmark` (the first `args.limit`, if set)
+    and write its predictions under `label`. The values of a pair that
+    fails are counted as wrong.
+    """
     columns = common.load_columns(benchmark)
     selected = list(enumerate(columns))[: args.limit]
     rows, failed, requests, start = [], [], 0, time.time()
@@ -150,6 +159,7 @@ def run_benchmark(benchmark, label, args):
 
 
 def main():
+    """Run the requested benchmarks, then score the method on the test tables."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--datasets", nargs="+", default=common.POOLS["general"])
     parser.add_argument("--method", default="topk_verify",

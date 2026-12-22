@@ -27,10 +27,14 @@ AUTOFJ_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "repo", "s
 
 
 def read_table(path):
+    """Read a CSV with every cell as a string (no NaN conversion)."""
     return pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8")
 
 
 def pair_metrics(joins, gt):
+    """Precision, recall and F1 of the joined (left id, right id) pairs
+    against the gold pairs.
+    """
     pred = set(zip(joins["id_l"].astype(str), joins["id_r"].astype(str)))
     gold = set(zip(gt["id_l"].astype(str), gt["id_r"].astype(str)))
     tp = len(pred & gold)
@@ -48,6 +52,9 @@ def pair_metrics(joins, gt):
 
 
 def main():
+    """Join the two tables of `--table-dir` with Auto-FuzzyJoin and write
+    `joins.csv` and `metrics.json` to `--out-dir`.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--table-dir", required=True)
     parser.add_argument("--out-dir", required=True)

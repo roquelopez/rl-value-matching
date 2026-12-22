@@ -55,6 +55,9 @@ EXPERIMENTS = {
 
 
 def variant_label(overrides):
+    """Name of a variant from the settings it overrides, e.g.
+    `"cost_weight=0.5"`; `"baseline"` when it overrides nothing.
+    """
     if not overrides:
         return "baseline"
     parts = []
@@ -66,6 +69,7 @@ def variant_label(overrides):
 
 
 def build_jobs(experiments, folds, seeds, total_steps=None, dataset=None):
+    """One `Config` per variant, fold and seed of the given experiments."""
     jobs = []
     for experiment in experiments:
         for overrides in EXPERIMENTS[experiment]:
@@ -90,6 +94,7 @@ def build_jobs(experiments, folds, seeds, total_steps=None, dataset=None):
 
 
 def _run(config):
+    """Train one run, unless it already has a `metrics.json` (returns None)."""
     out_dir = run_dir(config)
     if (out_dir / "metrics.json").exists():
         return None
@@ -98,6 +103,7 @@ def _run(config):
 
 
 def main():
+    """Run (or list) the selected experiments, in parallel processes."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--exp", nargs="+", default=list(EXPERIMENTS),
                         choices=list(EXPERIMENTS), help="experiments to run (default: all)")

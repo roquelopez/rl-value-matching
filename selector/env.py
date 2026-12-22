@@ -105,6 +105,10 @@ class MatchingEnv:
         sample_weights=None,
         seed=0,
     ):
+        """`items` are the rows of `table` to draw episodes from, `reward` a
+        `RewardConfig`. `num_envs` selects training mode (see the class docstring);
+        `sample_weights` gives the probability of drawing each item in that mode.
+        """
         self.table = table
         self.items = np.asarray(items)
         self.reward = reward
@@ -140,6 +144,9 @@ class MatchingEnv:
 
     # ------------------------------------------------------------------ state
     def _reset(self, idx):
+        """Start a new episode in the slots `idx`: a sampled item in training
+        mode, the item of that slot in evaluation mode.
+        """
         if len(idx) == 0:
             return
         if self.training:
@@ -162,6 +169,7 @@ class MatchingEnv:
 
     @property
     def all_done(self):
+        """True once every episode has ended (evaluation mode)."""
         return not self.active.any()
 
     def observe(self):

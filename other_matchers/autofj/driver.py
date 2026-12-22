@@ -64,6 +64,7 @@ def materialize(benchmark, index, column):
 
 
 def is_done(out_dir):
+    """True if the runner finished this column pair and wrote its joins."""
     metrics = out_dir / "metrics.json"
     if not metrics.is_file() or not (out_dir / "joins.csv").is_file():
         return False
@@ -72,6 +73,9 @@ def is_done(out_dir):
 
 
 def run_table(data_dir, out_dir, args):
+    """Run Auto-FuzzyJoin on one column pair in its own conda environment;
+    the output goes to `out_dir`. Returns whether it succeeded.
+    """
     if out_dir.is_dir():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
@@ -98,6 +102,9 @@ def read_joins(out_dir):
 
 
 def run_benchmark(benchmark, args):
+    """Run every column pair of `benchmark` (the first `args.limit`, if set)
+    and write its predictions. The values of a pair that fails are counted as wrong.
+    """
     columns = common.load_columns(benchmark)
     selected = list(enumerate(columns))[: args.limit]
     rows, failed, start = [], [], time.time()
@@ -120,6 +127,7 @@ def run_benchmark(benchmark, args):
 
 
 def main():
+    """Run the requested benchmarks, then score the method on the test tables."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--datasets", nargs="+", default=common.POOLS["general"])
     parser.add_argument("--precision-target", type=float, default=0.9)

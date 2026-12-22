@@ -41,6 +41,7 @@ _llm_answers = None
 
 
 def _init_worker(llm_path):
+    """Worker set-up: one torch thread, and the recorded LLM answers loaded once."""
     global _llm_answers
     import torch
 
@@ -88,6 +89,10 @@ def _process_column(job):
 
 
 def precompute(name, workers):
+    """Run every primitive on every source value of benchmark `name` and write
+    the outcome table (`<name>.npz`) and its item list (`<name>_items.json`) to
+    `data/outcomes/`.
+    """
     with open(DATASET_DIR / f"{name}.json") as f:
         columns = json.load(f)
     llm_path = LLM_DIR / f"{name}.json"
@@ -153,6 +158,7 @@ def precompute(name, workers):
 
 
 def main():
+    """Precompute the outcome tables of the requested benchmarks."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--datasets", nargs="+", default=["wt", "ss", "autofj", "kbwt"])
     parser.add_argument("--workers", type=int, default=8)
