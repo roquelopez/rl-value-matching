@@ -77,11 +77,11 @@ the repository.
 
 ```bash
 python -m selector.sweep --workers 8               # all experiments (about 35 min)
-python -m selector.aggregate                       # -> results/general/summary.csv
+python -m selector.aggregate                       # -> results/summary.csv
 python -m selector.baselines                       # non-learned baselines
 python -m selector.baselines --feedback-rounds 1   # the same, with user feedback
 python -m selector.classifier                      # supervised classifier baseline
-python -m selector.figures                         # -> figures/general/*.png
+python -m selector.figures                         # -> figures/*.png
 ```
 
 A single run, with the training curve printed:
@@ -95,7 +95,7 @@ Other entry points:
 ```bash
 python -m selector.sweep --list                # every run of every experiment
 python -m selector.sweep --exp entropy         # one experiment
-python -m selector.sweep --dataset autofj      # train on one benchmark only
+python -m selector.sweep --dataset autofj      # train on one benchmark only -> results/autofj/
 sbatch scripts/sweep.sbatch                    # the sweep as a SLURM array (optional)
 python -m selector.precompute                  # rebuild data/outcomes/ (5 min)
 ```
@@ -141,14 +141,14 @@ submodules) on the same column pairs and scored on the same test tables:
 
 ```bash
 git submodule update --init --recursive
-python -m other_matchers.autofj.driver             # -> results/general/other_matchers.csv
+python -m other_matchers.autofj.driver             # -> results/other_matchers.csv
 python -m other_matchers.lotus.driver              # calls a paid LLM API, see the README
 ```
 
 ## Main results
 
 Test tables of the pooled benchmarks, mean over 5 folds × 5 seeds
-(`results/general/`).
+(`results/`).
 
 | Method | Accuracy | Avg cost | LLM rate | Rejections / value |
 |---|---|---|---|---|
@@ -198,15 +198,15 @@ selector/
   classifier.py   supervised classifier baseline
   train.py        one training run
   sweep.py        the experiment grids, parallel / SLURM runner
-  aggregate.py    collects runs into results/<dataset>/summary.csv
-  figures.py      the figures of the report -> figures/<dataset>/
+  aggregate.py    collects runs into results/summary.csv
+  figures.py      the figures of the report -> figures/
 other_matchers/   third-party methods (Auto-FuzzyJoin, LOTUS) as git submodules, with drivers
 tests/            unit tests (environment, rewards, feedback, GAE, PPO, pipeline)
 data/datasets/    the benchmarks as column pairs with gold mappings
 data/llm_answers/ recorded LLM answers (no API call is made here)
 data/outcomes/    precomputed primitive outcomes
-results/general/  aggregated results (per-run folders are not in git)
-figures/general/  figures of the report
+results/          aggregated results (per-run folders are not in git)
+figures/          figures of the report
 ```
 
 ## Acknowledgments

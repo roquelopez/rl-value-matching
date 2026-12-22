@@ -20,7 +20,7 @@ AutoFJ is unsupervised: it uses no labels and no LLM. Per benchmark:
      as wrong), saved to `other_matchers/predictions/autofj/<benchmark>.csv`.
 
 The predictions are then scored on the test tables of the agent's folds
-(`other_matchers/common.py`) into `results/general/other_matchers.csv`.
+(`other_matchers/common.py`) into `results/other_matchers.csv`.
 """
 
 import argparse

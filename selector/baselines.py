@@ -17,23 +17,21 @@ All of them run through the same environment and scorer as the agent
     oracle            the cheapest primitive that is actually right, picked with
                       the gold value. Not deployable; an upper bound.
 
-Writes `results/<dataset>/baselines.csv` (one row per method, fold and
+Writes `results/baselines.csv` (one row per method, fold and
 benchmark; benchmark "all" is the whole test split).
 """
 
 import argparse
 import csv
 import itertools
-from pathlib import Path
 
 import numpy as np
 
-from selector.data import load_table, split_indices
+from selector.data import load_table, results_dir, split_indices
 from selector.env import make_reward
 from selector.evaluate import evaluate
 from selector.primitives import PRIMITIVE_COSTS, PRIMITIVE_NAMES
 
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 NEVER = 2.0  # a threshold no confidence reaches: "never accept this primitive"
 THRESHOLD_GRID = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0, NEVER]
 
@@ -162,7 +160,7 @@ def main():
     rows = run_baselines(args.dataset, args.folds, feedback_rounds=args.feedback_rounds,
                          feedback_cost=args.feedback_cost)
     suffix = f"_feedback{args.feedback_rounds}" if args.feedback_rounds else ""
-    out = RESULTS_DIR / args.dataset / f"baselines{suffix}.csv"
+    out = results_dir(args.dataset) / f"baselines{suffix}.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     columns = list(dict.fromkeys(key for row in rows for key in row))
     with open(out, "w", newline="") as f:

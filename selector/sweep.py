@@ -7,7 +7,7 @@
 
 Every variant is trained on each (fold, seed) pair. A run that already has a
 `metrics.json` is skipped, so an interrupted sweep can simply be started again.
-Results land in `results/<dataset>/<experiment>/<variant>__fold<f>_seed<s>/`;
+Results land in `results/<experiment>/<variant>__fold<f>_seed<s>/`;
 run `python -m selector.aggregate` afterwards.
 """
 

@@ -2,7 +2,7 @@
 
     python -m selector.train --reward cost_regret --seed 0 --fold 0
 
-Writes to `results/<dataset>/<experiment>/<run_name>/`:
+Writes to `results/<experiment>/<run_name>/`:
 
     config.json     every hyperparameter of the run
     curve.csv       one row per PPO update (training and validation curves)
@@ -25,13 +25,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from selector.data import load_table, split_indices
+from selector.data import load_table, results_dir, split_indices
 from selector.env import MatchingEnv, balanced_sample_weights, make_reward
 from selector.evaluate import evaluate, greedy_policy
 from selector.ppo import ActorCritic, compute_gae, ppo_update
 from selector.primitives import PRIMITIVE_COSTS, PRIMITIVE_NAMES
 
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 
 @dataclass
@@ -79,7 +78,7 @@ class Config:
 
 def run_dir(config):
     name = config.run_name or f"fold{config.fold}_seed{config.seed}"
-    return RESULTS_DIR / config.dataset / config.experiment / name
+    return results_dir(config.dataset) / config.experiment / name
 
 
 def train(config, out_dir=None, verbose=True):

@@ -25,7 +25,7 @@ zero-shot (no labels are used). Per benchmark:
      requests to `other_matchers/predictions/<label>/<benchmark>.csv`.
 
 The predictions are then scored on the test tables of the agent's folds
-(`other_matchers/common.py`) into `results/general/other_matchers.csv`.
+(`other_matchers/common.py`) into `results/other_matchers.csv`.
 
 THE LLM METHODS CALL A PAID API. `topk_verify` with k = 5 sends up to five
 requests per source value: about 170,000 requests for the four benchmarks.

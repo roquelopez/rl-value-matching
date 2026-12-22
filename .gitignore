@@ -5,7 +5,7 @@ __pycache__/
 .ipynb_checkpoints/
 logs/
 # per-run outputs (over a thousand runs); regenerate with `python -m selector.sweep`.
-# The aggregated tables (results/<dataset>/*.csv) are kept.
+# The aggregated tables (results/*.csv) are kept.
 results/*/*/
 
 # third-party matchers: materialized inputs and raw outputs

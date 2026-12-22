@@ -1,14 +1,13 @@
 """Figures of the report, drawn from the saved runs.
 
-    python -m selector.figures [--dataset general]     # -> figures/<dataset>/*.png
+    python -m selector.figures [--dataset general]     # -> figures/*.png
 
-Needs `results/<dataset>/summary.csv` (python -m selector.aggregate),
-`results/<dataset>/baselines.csv` (python -m selector.baselines) and, for the
+Needs `results/summary.csv` (python -m selector.aggregate),
+`results/baselines.csv` (python -m selector.baselines) and, for the
 learning curves, the per-run folders written by the sweep.
 """
 
 import argparse
-from pathlib import Path
 
 import matplotlib
 
@@ -17,9 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
-FIGURES = ROOT / "figures"
+from selector.data import DEFAULT_DATASET, ROOT, figures_dir, results_dir
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 GRAY, INK, MUTED = "#8a8a8a", "#191919", "#666666"
@@ -36,15 +33,15 @@ plt.rcParams.update({
 })
 
 
-DATASET = "general"
+DATASET = DEFAULT_DATASET
 
 
 def _save(fig, name):
-    out = FIGURES / DATASET
+    out = figures_dir(DATASET)
     out.mkdir(parents=True, exist_ok=True)
     fig.savefig(out / name, dpi=220)
     plt.close(fig)
-    print(f"figures/{DATASET}/{name}")
+    print((out / name).relative_to(ROOT))
 
 
 def _stats(frame, by, columns):
@@ -161,7 +158,7 @@ def sweep_panels(summary):
 def learning_curves(experiment, key, label, name):
     """Validation curves per value of one hyperparameter (mean over runs)."""
     frames = []
-    for path in (RESULTS / DATASET / experiment).glob("*/curve.csv"):
+    for path in (results_dir(DATASET) / experiment).glob("*/curve.csv"):
         variant = path.parent.name.split("__")[0]
         curve = pd.read_csv(path)
         curve["value"] = float(variant.split("=")[1])
@@ -270,8 +267,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default="general")
     DATASET = parser.parse_args().dataset
-    summary = pd.read_csv(RESULTS / DATASET / "summary.csv")
-    baselines = pd.read_csv(RESULTS / DATASET / "baselines.csv")
+    summary = pd.read_csv(results_dir(DATASET) / "summary.csv")
+    baselines = pd.read_csv(results_dir(DATASET) / "baselines.csv")
     if "benchmark" in baselines:
         if baselines.benchmark.nunique() > 1:
             by_benchmark(summary, baselines)

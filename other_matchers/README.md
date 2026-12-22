@@ -77,6 +77,6 @@ from the environment (see `lotus/runner.py`). Start with `--limit`.
 
 - `other_matchers/predictions/<method>/<benchmark>.csv`: column pair, source
   value, predicted value, whether it is a gold match, LLM requests.
-- `results/general/other_matchers.csv`: one row per method, fold and benchmark
+- `results/other_matchers.csv`: one row per method, fold and benchmark
   (`all` = the pooled test split): accuracy, coverage (share of values the
   method answered), precision on the answered values, LLM requests per value.

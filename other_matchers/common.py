@@ -10,7 +10,7 @@ value (an abstention) is counted as wrong.
     predictions   other_matchers/predictions/<method>/<benchmark>.csv, one row
                   per item (kept in git, so the scores can be recomputed
                   without running the method again)
-    scores        results/<dataset>/other_matchers.csv, one row per method,
+    scores        results/other_matchers.csv, one row per method,
                   fold and benchmark, on the test tables of the same folds as
                   the agent (benchmark "all" is the whole test split)
 
@@ -25,13 +25,12 @@ from pathlib import Path
 
 import numpy as np
 
-from selector.data import POOLS, load_items, load_table, split_indices
+from selector.data import POOLS, load_items, load_table, results_dir, split_indices
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET_DIR = ROOT / "data" / "datasets"
 WORK_DIR = ROOT / "other_matchers" / "_work"  # inputs and raw outputs, not in git
 PREDICTION_DIR = ROOT / "other_matchers" / "predictions"
-RESULTS_DIR = ROOT / "results"
 
 PREDICTION_HEADER = ["column", "table", "source_value", "predicted_value", "correct",
                      "llm_requests"]
@@ -151,7 +150,7 @@ def _metrics(correct, answered, requests):
 
 def score(method, dataset="general", n_folds=5):
     """Score `method` on the test tables of every fold and update
-    `results/<dataset>/other_matchers.csv` (its earlier rows are replaced).
+    `results/other_matchers.csv` (its earlier rows are replaced).
 
     Benchmarks without predictions are skipped; the pooled row ("all") is
     written only when every benchmark of the dataset has been run in full.
@@ -186,7 +185,7 @@ def score(method, dataset="general", n_folds=5):
             rows.append({"dataset": dataset, "fold": fold, "benchmark": benchmark,
                          "method": method, **metrics})
 
-    path = RESULTS_DIR / dataset / "other_matchers.csv"
+    path = results_dir(dataset) / "other_matchers.csv"
     kept = []
     if path.is_file():
         with open(path, newline="", encoding="utf-8") as f:

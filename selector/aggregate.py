@@ -2,8 +2,8 @@
 
     python -m selector.aggregate [--dataset general]
 
-Reads `results/<dataset>/<experiment>/<run>/metrics.json` and writes
-`results/<dataset>/summary.csv` (one row per run: its configuration and its
+Reads `results/<experiment>/<run>/metrics.json` and writes
+`results/summary.csv` (one row per run: its configuration and its
 metrics, overall and per benchmark), then prints the mean and standard
 deviation per variant over folds and seeds.
 """
@@ -16,13 +16,15 @@ from pathlib import Path
 
 import numpy as np
 
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
+from selector.data import results_dir
+
 REPORTED = ("accuracy", "avg_cost", "llm_rate", "avg_probes", "reward", "avg_feedback")
 
 
-def collect(results_dir=RESULTS_DIR):
+def collect(directory=None):
     rows = []
-    for path in sorted(Path(results_dir).glob("*/*/metrics.json")):  # experiment/run
+    directory = Path(directory or results_dir())
+    for path in sorted(directory.glob("*/*/metrics.json")):  # experiment/run
         with open(path) as f:
             metrics = json.load(f)
         config = metrics["config"]
@@ -47,7 +49,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default="general")
     args = parser.parse_args()
-    args.results_dir = RESULTS_DIR / args.dataset
+    args.results_dir = results_dir(args.dataset)
 
     rows = collect(args.results_dir)
     if not rows:

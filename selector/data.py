@@ -16,11 +16,26 @@ from pathlib import Path
 
 import numpy as np
 
-OUTCOME_DIR = Path(__file__).resolve().parents[1] / "data" / "outcomes"
+ROOT = Path(__file__).resolve().parents[1]
+OUTCOME_DIR = ROOT / "data" / "outcomes"
 
 # Named pools of benchmarks. "general" is the dataset of the report: four
 # public value-matching benchmarks from different domains.
 POOLS = {"general": ["wt", "ss", "autofj", "kbwt"]}
+DEFAULT_DATASET = "general"
+
+
+def results_dir(dataset=DEFAULT_DATASET):
+    """Where the results of `dataset` live: `results/` for the dataset of the
+    report, `results/<dataset>/` for any other benchmark or pool."""
+    root = ROOT / "results"
+    return root if dataset == DEFAULT_DATASET else root / dataset
+
+
+def figures_dir(dataset=DEFAULT_DATASET):
+    """`figures/` for the dataset of the report, `figures/<dataset>/` otherwise."""
+    root = ROOT / "figures"
+    return root if dataset == DEFAULT_DATASET else root / dataset
 
 
 @dataclass

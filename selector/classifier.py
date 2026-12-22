@@ -11,22 +11,20 @@ one primitive and accepts its answer.
 As in the agent's environment, a value that is literally in the vocabulary is
 answered by the free identity primitive.
 
-Writes `results/<dataset>/classifier.csv` (one row per fold, seed and
+Writes `results/classifier.csv` (one row per fold, seed and
 benchmark; benchmark "all" is the whole test split).
 """
 
 import argparse
 import csv
-from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn as nn
 
-from selector.data import load_table, split_indices
+from selector.data import load_table, results_dir, split_indices
 from selector.primitives import PRIMITIVE_COSTS
 
-RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 CHEAP = [1, 2, 3]  # lexical, structural, semantic
 LLM = 4
 WRONG_PENALTY = -2.0
@@ -115,7 +113,7 @@ def main():
           f"cost {np.mean([r['avg_cost'] for r in selected]):.4f}  "
           f"LLM rate {np.mean([r['llm_rate'] for r in selected]):.4f}")
 
-    out = RESULTS_DIR / args.dataset / "classifier.csv"
+    out = results_dir(args.dataset) / "classifier.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
