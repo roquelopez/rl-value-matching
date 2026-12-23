@@ -7,3 +7,7 @@ matplotlib
 pytest
 # only needed to rebuild data/outcomes/ (python -m selector.precompute):
 sentence-transformers
+# only needed to call the LLM for values data/llm_answers/ does not cover
+# (python -m selector.precompute --live-llm):
+litellm
+json-repair

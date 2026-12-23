@@ -7,6 +7,10 @@ the environment (`selector/env.py`) only replays it.
 
     python -m selector.precompute --datasets wt ss autofj kbwt
 
+The LLM primitive answers from its cache (`data/llm_answers/`), which covers
+the shipped benchmarks. For a new dataset, `--live-llm` asks the LLM about the
+values the cache does not cover and adds the answers to the cache.
+
 Writes, per dataset, to `data/outcomes/`:
 
     <name>.npz         arrays, one row per item (= unique source value of a column)
@@ -30,7 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from selector.features import FEATURE_NAMES, compute_features
-from selector.primitives import PRIMITIVE_NAMES, RecordedLLMPrimitive, build_primitives
+from selector.primitives import PRIMITIVE_NAMES, LLMPrimitive, build_primitives
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET_DIR = ROOT / "data" / "datasets"
@@ -38,19 +42,23 @@ LLM_DIR = ROOT / "data" / "llm_answers"
 OUTCOME_DIR = ROOT / "data" / "outcomes"
 
 _llm_answers = None
+_live_llm = False
 
 
-def _init_worker(llm_path):
-    """Worker set-up: one torch thread, and the recorded LLM answers loaded once."""
-    global _llm_answers
+def _init_worker(llm_path, live_llm):
+    """Worker set-up: one torch thread, and the cached LLM answers loaded once."""
+    global _llm_answers, _live_llm
     import torch
 
     torch.set_num_threads(1)
-    _llm_answers = RecordedLLMPrimitive.load_answers(llm_path)
+    _llm_answers = LLMPrimitive.load_answers(llm_path) if llm_path.exists() else {}
+    _live_llm = live_llm
 
 
 def _process_column(job):
-    """All items of one column pair: features and every primitive's outcome."""
+    """All items of one column pair (features and every primitive's outcome),
+    and the LLM answers that were not in the cache (empty unless `--live-llm`).
+    """
     column_index, column = job
     source_values = column["source_values"]
     target_values = column["target_values"]
@@ -61,7 +69,14 @@ def _process_column(job):
     for mapping in column["gold_mappings"]:
         golds.setdefault(mapping["source_value"], []).append(mapping["gold_value"])
 
-    primitives = build_primitives(source_values, target_values, _llm_answers)
+    primitives = build_primitives(
+        source_values,
+        target_values,
+        _llm_answers,
+        column.get("source_column", "source"),
+        column.get("target_column", "target"),
+        live_llm=_live_llm,
+    )
     records = []
     for source, valid_golds in golds.items():
         predictions, confidences = [], []
@@ -85,13 +100,14 @@ def _process_column(job):
                 ),
             }
         )
-    return records
+    return records, primitives[-1].new_answers
 
 
-def precompute(name, workers):
+def precompute(name, workers, live_llm=False):
     """Run every primitive on every source value of benchmark `name` and write
     the outcome table (`<name>.npz`) and its item list (`<name>_items.json`) to
-    `data/outcomes/`.
+    `data/outcomes/`. With `live_llm`, values the LLM cache does not cover are
+    sent to the LLM and the cache file is updated.
     """
     with open(DATASET_DIR / f"{name}.json") as f:
         columns = json.load(f)
@@ -99,14 +115,24 @@ def precompute(name, workers):
 
     start = time.time()
     jobs = list(enumerate(columns))
-    records = []
+    records, new_answers = [], {}
     with get_context("spawn").Pool(
-        workers, initializer=_init_worker, initargs=(llm_path,)
+        workers, initializer=_init_worker, initargs=(llm_path, live_llm)
     ) as pool:
-        for done, column_records in enumerate(pool.imap(_process_column, jobs), 1):
+        for done, (column_records, column_answers) in enumerate(
+            pool.imap(_process_column, jobs), 1
+        ):
             records.extend(column_records)
+            new_answers.update(column_answers)
             if done % 20 == 0 or done == len(jobs):
                 print(f"  {name}: {done}/{len(jobs)} columns, {len(records)} items")
+
+    if new_answers:
+        answers = LLMPrimitive.load_answers(llm_path) if llm_path.exists() else {}
+        answers.update(new_answers)
+        LLM_DIR.mkdir(parents=True, exist_ok=True)
+        LLMPrimitive.save_answers(answers, llm_path)
+        print(f"  {name}: {len(new_answers)} new LLM answers -> {llm_path}")
 
     tables = sorted({r["table"] for r in records})
     n, n_prim = len(records), len(PRIMITIVE_NAMES)
@@ -162,9 +188,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--datasets", nargs="+", default=["wt", "ss", "autofj", "kbwt"])
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument(
+        "--live-llm",
+        action="store_true",
+        help="call the LLM for values data/llm_answers/ does not cover (needs an "
+        "API key; without it those values count as an abstain)",
+    )
     args = parser.parse_args()
     for name in args.datasets:
-        precompute(name, args.workers)
+        precompute(name, args.workers, args.live_llm)
 
 
 if __name__ == "__main__":

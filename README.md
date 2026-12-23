@@ -29,9 +29,12 @@ pytest -q                      # 31 tests, about 15 seconds
 ```
 
 No GPU, API key or network access is needed to train and evaluate: the
-precomputed outcomes (`data/outcomes/`) and the recorded LLM answers
-(`data/llm_answers/`) are in the repository. `sentence-transformers` (the last
-line of `requirements.txt`) is only used to rebuild `data/outcomes/`.
+precomputed outcomes (`data/outcomes/`) and the cached LLM answers
+(`data/llm_answers/`) are in the repository. `sentence-transformers` is only
+used to rebuild `data/outcomes/`. All five primitives are implemented in
+`selector/primitives.py`; the `llm` primitive answers from its cache and only
+calls the LLM (`litellm`, `json-repair` and an API key) for values the cache
+does not cover, when run with `python -m selector.precompute --live-llm`.
 
 The third-party methods (Auto-FuzzyJoin, LOTUS) are optional and run in their
 own conda environments; see [other_matchers/README.md](other_matchers/README.md).
@@ -218,7 +221,7 @@ selector/
 other_matchers/   third-party methods (Auto-FuzzyJoin, LOTUS) as git submodules, with drivers
 tests/            unit tests (environment, rewards, feedback, GAE, PPO, pipeline)
 data/datasets/    the benchmarks as column pairs with gold mappings
-data/llm_answers/ recorded LLM answers (no API call is made here)
+data/llm_answers/ cache of the LLM primitive (covers the benchmarks: no API call needed)
 data/outcomes/    precomputed primitive outcomes
 results/          aggregated results (per-run folders are not in git)
 figures/          figures of the report
@@ -233,8 +236,9 @@ figures/          figures of the report
   used here. The environment, the PPO implementation, the reward formulations,
   the user-feedback setting, the baselines and all experiments were written
   for this course project.
-- The LLM answers were produced by Claude Sonnet 5.5 in that project and are
-  only replayed here (`tools/export_llm_answers.py` documents the export).
+- The cached LLM answers were produced by Claude Sonnet 5.5 in that project
+  (`tools/export_llm_answers.py` documents the export), with the same prompt
+  as the `llm` primitive here.
 - The PPO implementation follows Schulman et al. (2017) and the implementation
   details catalogued by Huang et al., "The 37 Implementation Details of PPO"
   (2022).

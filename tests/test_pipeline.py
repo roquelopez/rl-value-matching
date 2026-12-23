@@ -1,5 +1,7 @@
 """Primitives, features, the data split, baselines and one short real run."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -11,7 +13,7 @@ from selector.features import FEATURE_DIM, compute_features
 from selector.primitives import (
     IdentityPrimitive,
     LexicalPrimitive,
-    RecordedLLMPrimitive,
+    LLMPrimitive,
     StructuralPrimitive,
     llm_cache_key,
 )
@@ -34,17 +36,56 @@ def test_cheap_primitives():
     assert LexicalPrimitive([], []).match("x") == (None, -1.0)
 
 
-def test_recorded_llm_replays_answers():
+def test_llm_answers_from_cache():
     answers = {
         llm_cache_key("IIA", TARGETS): {"target": "Stage IIA", "score": 0.9},
         llm_cache_key("???", TARGETS): {"target": None, "score": 0.0},
     }
-    llm = RecordedLLMPrimitive([], TARGETS, answers)
+    llm = LLMPrimitive([], TARGETS, answers)
     assert llm.match("IIA") == ("Stage IIA", 0.9)
     assert llm.match("???") == (None, 0.0)  # asked, no usable answer
     assert llm.match("never asked") == (None, -1.0)
     # the key does not depend on the order of the vocabulary
     assert llm_cache_key("IIA", TARGETS) == llm_cache_key("IIA", TARGETS[::-1])
+
+
+def test_llm_asks_only_about_uncached_values(monkeypatch):
+    answers = {llm_cache_key("IIA", TARGETS): {"target": "Stage IIA", "score": 0.9}}
+    llm = LLMPrimitive(["IIA", "IIB", "adeno", "???"], TARGETS, answers, live=True)
+    prompts = []
+
+    def fake_complete(system_prompt, user_prompt):
+        prompts.append(user_prompt)
+        reply = [
+            {"source": "IIB", "term": "Stage IIB", "score": 0.95},
+            {"source": "adeno", "term": "Adenocarcinoma, NOS", "score": 1.7},
+            {"source": "???", "term": "not a target", "score": 0.4},
+        ]
+        return json.dumps(reply), "stop"
+
+    monkeypatch.setattr(llm, "_complete", fake_complete)
+    assert llm.match("IIA") == ("Stage IIA", 0.9) and not prompts  # cache hit
+    assert llm.match("IIB") == ("Stage IIB", 0.95)
+    assert llm.match("adeno") == ("Adenocarcinoma, NOS", 1.0)  # score clipped
+    assert llm.match("???") == (None, 0.0)  # answer outside the vocabulary
+    # one request for the whole column, without the cached value
+    assert len(prompts) == 1 and '["IIB", "adeno", "???"]' in prompts[0]
+    assert set(llm.new_answers) == {llm_cache_key(s, TARGETS) for s in ["IIB", "adeno", "???"]}
+    assert LLMPrimitive([], TARGETS, answers).match("IIB") == ("Stage IIB", 0.95)
+
+
+def test_llm_failed_request_is_retried_then_gives_no_candidate(monkeypatch):
+    llm = LLMPrimitive(["IIA"], TARGETS, {}, live=True)
+    calls = []
+
+    def failing_complete(system_prompt, user_prompt):
+        calls.append(1)
+        raise RuntimeError("gateway down")
+
+    monkeypatch.setattr(llm, "_complete", failing_complete)
+    with pytest.warns(UserWarning):
+        assert llm.match("IIA") == (None, 0.0)
+    assert len(calls) == 2
 
 
 def test_features_are_bounded_and_flag_exact_copies():
