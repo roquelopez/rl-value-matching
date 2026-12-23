@@ -3,21 +3,20 @@
 Course project (Deep Learning, Fall 2026).
 
 **Research question.** A PPO agent has to map a value from one table (e.g.
-`"1. George Washington (1732-1799)"`) to the matching value of another table
-(e.g. `"George Washington"`). It can try cheap string matchers or call an
-expensive LLM. How do the **reward design**, the **network architecture** and
+`"NYC"`) to the matching value of another table (e.g. `"New York City"`). It
+can try cheap string matchers or call an expensive LLM. How do the **reward design**, the **network architecture** and
 the **PPO training choices** (exploration, variance reduction) change what the
 agent learns and where it lands on the cost / accuracy trade-off?
 
 ## Installation
 
-Python 3.11, on CPU. Clone the repository, create an environment and install
+Python 3.11. Clone the repository, create an environment and install
 the requirements:
 
 ```bash
-git clone https://github.com/roquelopez/rl_selector.git
-cd rl_selector
-conda create -n rl_selector python=3.11 && conda activate rl_selector
+git clone https://github.com/roquelopez/rl-value-matching.git
+cd rl-value-matching
+conda create -n rl-value-matching python=3.11 && conda activate rl-value-matching
 pip install -r requirements.txt
 ```
 
@@ -25,10 +24,10 @@ Without conda, `python -m venv .venv && source .venv/bin/activate` works the
 same way. Check the installation with the tests:
 
 ```bash
-pytest -q                      # 31 tests, about 15 seconds
+pytest -q                      # 33 tests, about 15 seconds
 ```
 
-No GPU, API key or network access is needed to train and evaluate: the
+No API key or network access is needed to train and evaluate: the
 precomputed outcomes (`data/outcomes/`) and the cached LLM answers
 (`data/llm_answers/`) are in the repository. `sentence-transformers` is only
 used to rebuild `data/outcomes/`. All five primitives are implemented in
